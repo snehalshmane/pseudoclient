@@ -321,6 +321,13 @@ class OnboardingFlowIntegrationTest {
         MockMultipartFile certificate = new MockMultipartFile(
                 "file", "certificate.pdf", "application/pdf", "%PDF-1.4".getBytes());
 
+        sessionStore.find(sessionId).orElseThrow().setAuthenticatedOnEntry(false);
+        mockMvc.perform(get("/api/assistant/sessions/{id}/state", sessionId))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message")
+                        .value("Unauthenticated access to onboarding assistant rejected."));
+        sessionStore.find(sessionId).orElseThrow().setAuthenticatedOnEntry(true);
+
         mockMvc.perform(multipart("/api/assistant/sessions/{id}/uploads", sessionId)
                         .file(certificate))
                 .andExpect(status().isBadRequest())
@@ -365,6 +372,15 @@ class OnboardingFlowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"privacyNoticeAcknowledged\":true,\"automatedExtractionConsent\":true}"))
                 .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/onboarding/sessions/{id}/stage4", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"expectedAnnualTurnover":-1.00,"primaryTransactionCountries":["Netherlands"],"sourceOfFunds":"Valid source","privacyNoticeAcknowledged":true,"dataProcessingConsent":true}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Annual turnover must exceed 0.00 EUR."));
 
         mockMvc.perform(put("/api/onboarding/sessions/{id}/stage4", sessionId)
                         .contentType(MediaType.APPLICATION_JSON)

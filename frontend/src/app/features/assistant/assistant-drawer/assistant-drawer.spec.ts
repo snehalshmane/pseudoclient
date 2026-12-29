@@ -1,6 +1,6 @@
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { OnboardingSession } from '../../../core/models/onboarding.models';
 import { OnboardingService } from '../../../core/services/onboarding.service';
 import { AssistantDrawer } from './assistant-drawer';
@@ -150,6 +150,38 @@ describe('AssistantDrawer', () => {
     expect(clickSpy?.calls.count() ?? 0).toBe(0);
     expect(fixture.nativeElement.textContent).toContain(
       'Consent recorded for automated document extraction during the current session.',
+    );
+  });
+
+  it('maps backend consent failures and keeps the prompt open', () => {
+    const next = { ...sessionSignal(), assistantInterfaceState: 'Open' as const };
+    sessionSignal.set(next);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    const service = TestBed.inject(OnboardingService);
+    spyOn(service, 'updateAssistantConsent').and.returnValues(
+      throwError(() => ({
+        error: { message: 'In-assistant privacy notice acknowledgement missing.' },
+      })),
+      throwError(() => ({
+        error: { message: 'Automated document extraction consent missing.' },
+      })),
+    );
+
+    component.initiateUpload();
+    component.privacyAcknowledged.set(false);
+    component.extractionConsent.set(true);
+    component.confirmConsent();
+    expect(component.consentPromptOpen()).toBe(true);
+    expect(component.error()).toBe(
+      'Acknowledge the privacy notice before enabling automated document extraction.',
+    );
+
+    component.privacyAcknowledged.set(true);
+    component.confirmConsent();
+    expect(component.consentPromptOpen()).toBe(true);
+    expect(component.error()).toBe(
+      'Provide explicit consent for automated document extraction before uploading.',
     );
   });
 
