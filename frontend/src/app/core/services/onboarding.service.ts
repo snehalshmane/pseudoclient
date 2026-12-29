@@ -8,6 +8,7 @@ import {
   ConfirmationResponse,
   CorporateEntity,
   CreateSessionResponse,
+  DecisionOutcomeResponse,
   DocumentType,
   OnboardingSession,
   SeniorManagingOfficial,
@@ -23,6 +24,7 @@ export class OnboardingService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = '/api/onboarding';
   private readonly sessionIdState = signal<string | null>(null);
+  private readonly decisionState = signal<DecisionOutcomeResponse | null>(null);
 
   readonly sessionId = this.sessionIdState.asReadonly();
   readonly session = signal<OnboardingSession | null>(null);
@@ -30,8 +32,10 @@ export class OnboardingService {
   updateSession(session: OnboardingSession): void {
     this.session.set(session);
   }
+  readonly decision = this.decisionState.asReadonly();
 
   createSession(): Observable<CreateSessionResponse> {
+    this.decisionState.set(null);
     return this.http
       .post<CreateSessionResponse>(`${this.baseUrl}/sessions`, {})
       .pipe(tap((response) => this.sessionIdState.set(response.sessionId)));
@@ -44,6 +48,7 @@ export class OnboardingService {
   }
 
   discardSession(): Observable<void> {
+    this.decisionState.set(null);
     const sessionId = this.sessionIdState();
     if (!sessionId) {
       return new Observable<void>((subscriber) => {
@@ -59,6 +64,8 @@ export class OnboardingService {
   clearLocalSession(): void {
     this.sessionIdState.set(null);
     this.session.set(null);
+    this.decisionState.set(null);
+
   }
 
   getAssistantState(): Observable<OnboardingSession> {
@@ -178,6 +185,18 @@ export class OnboardingService {
       `${this.baseUrl}/sessions/${this.requireSessionId()}/submit`,
       {},
     );
+  }
+
+  getDecision(sessionId = this.requireSessionId()): Observable<DecisionOutcomeResponse> {
+    return this.http
+      .get<DecisionOutcomeResponse>(`${this.baseUrl}/sessions/${sessionId}/decision`)
+      .pipe(
+        tap((response) => {
+          if (sessionId === this.sessionIdState()) {
+            this.decisionState.set(response);
+          }
+        }),
+      );
   }
 
   private requireSessionId(): string {

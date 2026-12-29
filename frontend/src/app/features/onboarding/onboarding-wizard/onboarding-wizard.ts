@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
-import { switchMap } from 'rxjs';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { EMPTY, Subscription, catchError, switchMap, takeWhile, timer } from 'rxjs';
 import {
   ConfirmationResponse,
+  DecisionOutcomeResponse,
   OnboardingSession,
   ReferenceData,
   StageStep,
@@ -35,9 +36,12 @@ interface StageSavedEvent {
   templateUrl: './onboarding-wizard.html',
   styleUrl: './onboarding-wizard.scss',
 })
-export class OnboardingWizard implements OnInit {
+export class OnboardingWizard implements OnInit, OnDestroy {
+  private static readonly DECISION_POLL_INTERVAL_MS = 1000;
+
   private readonly onboarding = inject(OnboardingService);
   private readonly referenceDataService = inject(ReferenceDataService);
+  private decisionPollSubscription: Subscription | null = null;
 
   readonly userEmail = 'm.weber@nordicfreight.example';
 
@@ -53,6 +57,7 @@ export class OnboardingWizard implements OnInit {
   readonly session = signal<OnboardingSession | null>(null);
   readonly referenceData = signal<ReferenceData | null>(null);
   readonly confirmation = signal<ConfirmationResponse | null>(null);
+  readonly decision = this.onboarding.decision;
   readonly loading = signal(true);
   readonly loadError = signal<string | null>(null);
   readonly signedOut = signal(false);
@@ -70,7 +75,12 @@ export class OnboardingWizard implements OnInit {
     this.startNewSession();
   }
 
+  ngOnDestroy(): void {
+    this.stopDecisionPolling();
+  }
+
   startNewSession(): void {
+    this.stopDecisionPolling();
     this.loading.set(true);
     this.loadError.set(null);
     this.confirmation.set(null);
@@ -110,6 +120,7 @@ export class OnboardingWizard implements OnInit {
   onConfirmed(confirmation: ConfirmationResponse): void {
     this.confirmation.set(confirmation);
     this.step.set(6);
+    this.startDecisionPolling();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -122,6 +133,7 @@ export class OnboardingWizard implements OnInit {
   }
 
   signOut(): void {
+    this.stopDecisionPolling();
     this.signingOut.set(true);
     this.signOutError.set(null);
     const finish = () => {
@@ -144,5 +156,26 @@ export class OnboardingWizard implements OnInit {
   signIn(): void {
     this.signedOut.set(false);
     this.startNewSession();
+  }
+
+  private startDecisionPolling(): void {
+    this.stopDecisionPolling();
+    this.decisionPollSubscription = timer(0, OnboardingWizard.DECISION_POLL_INTERVAL_MS)
+      .pipe(
+        switchMap(() =>
+          this.onboarding.getDecision().pipe(
+            catchError(() => EMPTY),
+          ),
+        ),
+        takeWhile((response: DecisionOutcomeResponse) => !response.decision, true),
+      )
+      .subscribe();
+  }
+
+  private stopDecisionPolling(): void {
+    if (this.decisionPollSubscription) {
+      this.decisionPollSubscription.unsubscribe();
+      this.decisionPollSubscription = null;
+    }
   }
 }

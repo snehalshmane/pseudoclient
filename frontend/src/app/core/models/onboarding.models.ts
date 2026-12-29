@@ -141,6 +141,37 @@ export interface ConfirmationResponse {
   supportingDocumentsSummary: string;
 }
 
+export type RuleResult = 'Pass' | 'Fail';
+
+export interface RuleOutcome {
+  ruleIdentifier: string;
+  ruleName: string;
+  policyThresholdOrReferenceList: string;
+  ruleResult: RuleResult;
+  failureReason: string | null;
+}
+
+export interface DecisionRecord {
+  decisionRecordIdentifier: string;
+  applicationReference: string;
+  decisionOutcome: string;
+  decisionMode: string;
+  corporateCustomerIdentifier: string | null;
+  decisionTimestamp: string;
+  evaluationDurationSeconds: string;
+  ruleOutcomes: RuleOutcome[];
+  recordLockStatus: string;
+}
+
+export interface DecisionOutcomeResponse {
+  applicationReference: string;
+  applicationStatus: string;
+  evaluationState: string;
+  corporateCustomerIdentifier: string | null;
+  decisionTimestamp: string | null;
+  decision: DecisionRecord | null;
+}
+
 export interface ApiError {
   message: string;
   fieldErrors?: Record<string, string>;

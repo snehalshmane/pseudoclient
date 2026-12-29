@@ -39,6 +39,42 @@ pseudoclient:
       retention: session-only
       logging: disabled-for-document-text
       training: disabled
+  decision:
+    core-pool-size: 2
+    max-pool-size: 4
+    queue-capacity: 100
+    timeout-seconds: 300
+    policy:
+      eu-member-states:
+        - Austria
+        - Belgium
+        - Bulgaria
+        - Croatia
+        - Cyprus
+        - Czechia
+        - Denmark
+        - Estonia
+        - Finland
+        - France
+        - Germany
+        - Greece
+        - Hungary
+        - Ireland
+        - Italy
+        - Latvia
+        - Lithuania
+        - Luxembourg
+        - Malta
+        - Netherlands
+        - Poland
+        - Portugal
+        - Romania
+        - Slovakia
+        - Slovenia
+        - Spain
+        - Sweden
+      prohibited-nace-codes: []
+      sanctioned-high-risk-countries: []
 
 logging:
   level:

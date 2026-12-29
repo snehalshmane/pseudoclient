@@ -6,6 +6,7 @@ import com.pseudoclient.onboarding.dto.BeneficialOwnerRequest;
 import com.pseudoclient.onboarding.dto.ConfirmationResponse;
 import com.pseudoclient.onboarding.dto.CorporateEntityRequest;
 import com.pseudoclient.onboarding.dto.CreateSessionResponse;
+import com.pseudoclient.onboarding.dto.DecisionOutcomeResponse;
 import com.pseudoclient.onboarding.dto.OwnershipDeclarationRequest;
 import com.pseudoclient.onboarding.dto.RepresentativeRequest;
 import com.pseudoclient.onboarding.dto.SessionResponse;
@@ -113,5 +114,10 @@ public class OnboardingController {
     @PostMapping("/sessions/{sessionId}/submit")
     public ResponseEntity<ConfirmationResponse> submit(@PathVariable String sessionId) {
         return ResponseEntity.ok(onboardingService.submit(sessionId));
+    }
+
+    @GetMapping("/sessions/{sessionId}/decision")
+    public DecisionOutcomeResponse getDecision(@PathVariable String sessionId) {
+        return onboardingService.getDecision(sessionId);
     }
 }

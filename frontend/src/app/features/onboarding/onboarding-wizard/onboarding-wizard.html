@@ -70,6 +70,7 @@
     } @else if (confirmation()) {
       <app-confirmation-view
         [confirmation]="confirmation()!"
+        [decision]="decision()"
         (startNew)="startNewApplication()"
       />
     } @else {

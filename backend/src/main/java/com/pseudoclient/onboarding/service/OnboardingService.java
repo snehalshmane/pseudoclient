@@ -1,7 +1,5 @@
 package com.pseudoclient.onboarding.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pseudoclient.onboarding.domain.AuthorisedRepresentative;
 import com.pseudoclient.onboarding.domain.BankingProfileConsent;
 import com.pseudoclient.onboarding.domain.BeneficialOwner;
@@ -16,15 +14,19 @@ import com.pseudoclient.onboarding.dto.BeneficialOwnerRequest;
 import com.pseudoclient.onboarding.dto.ConfirmationResponse;
 import com.pseudoclient.onboarding.dto.CorporateEntityRequest;
 import com.pseudoclient.onboarding.dto.CreateSessionResponse;
+import com.pseudoclient.onboarding.dto.DecisionOutcomeResponse;
 import com.pseudoclient.onboarding.dto.OwnershipDeclarationRequest;
 import com.pseudoclient.onboarding.dto.RepresentativeRequest;
 import com.pseudoclient.onboarding.dto.SeniorManagingOfficialRequest;
 import com.pseudoclient.onboarding.dto.SessionResponse;
+import com.pseudoclient.onboarding.events.ApplicationSubmittedEvent;
 import com.pseudoclient.onboarding.exception.OnboardingException;
-import com.pseudoclient.onboarding.repository.SubmittedApplication;
-import com.pseudoclient.onboarding.repository.SubmittedApplicationRepository;
+import com.pseudoclient.onboarding.repository.InMemorySubmittedApplicationStore;
+import com.pseudoclient.onboarding.repository.InMemorySubmittedApplicationStore.SubmittedApplicationState;
+import com.pseudoclient.onboarding.repository.SubmittedSnapshot;
 import com.pseudoclient.onboarding.storage.FileStorageService;
 import com.pseudoclient.onboarding.storage.StoredFile;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -42,6 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 @Service
@@ -55,20 +58,20 @@ public class OnboardingService {
 
     private final InMemoryOnboardingSessionStore sessionStore;
     private final FileStorageService fileStorageService;
-    private final SubmittedApplicationRepository submittedApplicationRepository;
+    private final InMemorySubmittedApplicationStore submittedApplicationStore;
     private final ApplicationReferenceGenerator referenceGenerator;
-    private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public OnboardingService(InMemoryOnboardingSessionStore sessionStore,
                              FileStorageService fileStorageService,
-                             SubmittedApplicationRepository submittedApplicationRepository,
+                             InMemorySubmittedApplicationStore submittedApplicationStore,
                              ApplicationReferenceGenerator referenceGenerator,
-                             ObjectMapper objectMapper) {
+                             ApplicationEventPublisher eventPublisher) {
         this.sessionStore = sessionStore;
         this.fileStorageService = fileStorageService;
-        this.submittedApplicationRepository = submittedApplicationRepository;
+        this.submittedApplicationStore = submittedApplicationStore;
         this.referenceGenerator = referenceGenerator;
-        this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     public CreateSessionResponse createSession() {
@@ -226,22 +229,41 @@ public class OnboardingService {
             validateForSubmission(session);
             String reference = referenceGenerator.next();
             Instant submittedAt = Instant.now();
-            String payloadJson = serializeSnapshot(session);
-            LocalDateTime submittedAtLocal = LocalDateTime.ofInstant(submittedAt, ZoneId.systemDefault());
-            submittedApplicationRepository.save(
-                    new SubmittedApplication(reference, SUBMITTED_STATUS, submittedAtLocal, payloadJson));
+            SubmittedSnapshot snapshot = SubmittedSnapshot.from(session, reference, submittedAt);
+            try {
+                submittedApplicationStore.commit(snapshot);
+            } catch (RuntimeException ex) {
+                throw new OnboardingException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Submission failed due to a temporary system error. Retry submitting the application.");
+            }
 
             session.setApplicationReference(reference);
             session.setSubmittedAt(submittedAt);
             session.setStatus(SessionStatus.SUBMITTED_FOR_COMPLIANCE_REVIEW);
             session.setCurrentStage(6);
             session.touch();
-            return buildConfirmation(session);
+            ConfirmationResponse confirmation = buildConfirmation(session);
+            eventPublisher.publishEvent(
+                    ApplicationSubmittedEvent.of(reference, sessionId, SUBMITTED_STATUS, submittedAt));
+            return confirmation;
         } finally {
             synchronized (session) {
                 session.setSubmissionInProgress(false);
             }
         }
+    }
+
+    public DecisionOutcomeResponse getDecision(String sessionId) {
+        OnboardingSession session = requireSession(sessionId);
+        Optional<SubmittedApplicationState> state = submittedApplicationStore.findBySessionId(sessionId);
+        if (state.isPresent()) {
+            return DecisionOutcomeResponse.from(state.get());
+        }
+        if (!session.isSubmitted()) {
+            throw new OnboardingException(HttpStatus.CONFLICT,
+                    "Application has not been submitted for compliance review.");
+        }
+        throw new OnboardingException(HttpStatus.NOT_FOUND, "Submitted application snapshot not found.");
     }
 
     private OnboardingSession requireSession(String sessionId) {
@@ -523,15 +545,6 @@ public class OnboardingService {
         if (!session.getDocuments().containsKey(DocumentType.IDENTITY_DOCUMENT)) {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
                     "Upload an identity document for a beneficial owner or authorised signatory before submitting.");
-        }
-    }
-
-    private String serializeSnapshot(OnboardingSession session) {
-        try {
-            return objectMapper.writeValueAsString(SessionResponse.from(session));
-        } catch (JsonProcessingException ex) {
-            throw new OnboardingException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Submission failed due to a temporary system error. Retry submitting the application.");
         }
     }
 

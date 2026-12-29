@@ -81,6 +81,54 @@
   }
 }
 
+.pc-evaluation-banner {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border: 1px solid #9cc4cb;
+  border-radius: 6px;
+  background: var(--pc-teal-soft);
+  color: var(--pc-teal);
+  font-weight: 600;
+}
+
+.pc-rule-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 1px solid var(--pc-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.pc-rule-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--pc-border);
+  font-size: 13px;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.pc-rule-id {
+  color: var(--pc-teal);
+  font-weight: 700;
+  min-width: 56px;
+}
+
+.pc-rule-name {
+  flex: 1;
+  color: var(--pc-text);
+}
+
+.pc-rule-result {
+  color: var(--pc-green);
+  font-weight: 700;
+}
+
 @media (max-width: 800px) {
   .pc-summary-grid {
     grid-template-columns: 1fr;

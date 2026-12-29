@@ -1,28 +1,73 @@
 <section class="pc-card pc-confirmation">
-  <div class="pc-confirmation-banner">
-    <mat-icon class="pc-confirmation-icon" aria-hidden="true">check_circle</mat-icon>
-    <div>
-      <h1 class="pc-card-title">Onboarding application submitted</h1>
-      <p class="pc-card-subtitle">
-        Your corporate client onboarding application has been submitted for compliance review.
-      </p>
+  @if (activeDecision(); as active) {
+    <div class="pc-confirmation-banner">
+      <mat-icon class="pc-confirmation-icon" aria-hidden="true">check_circle</mat-icon>
+      <div>
+        <h1 class="pc-card-title">Your corporate client account is Active.</h1>
+        <p class="pc-card-subtitle">
+          Your corporate client onboarding application has been approved and your account status is now Active.
+        </p>
+      </div>
     </div>
-  </div>
+  } @else {
+    <div class="pc-confirmation-banner">
+      <mat-icon class="pc-confirmation-icon" aria-hidden="true">check_circle</mat-icon>
+      <div>
+        <h1 class="pc-card-title">Onboarding application submitted</h1>
+        <p class="pc-card-subtitle">
+          Your corporate client onboarding application has been submitted for compliance review.
+        </p>
+      </div>
+    </div>
+  }
 
-  <div class="pc-summary-grid">
-    <div class="pc-summary-item highlight">
-      <span class="pc-summary-label">Application reference</span>
-      <span class="pc-summary-value">{{ confirmation().applicationReference }}</span>
+  @if (activeDecision(); as active) {
+    <div class="pc-summary-grid active-grid">
+      <div class="pc-summary-item highlight">
+        <span class="pc-summary-label">Application reference</span>
+        <span class="pc-summary-value">{{ active.applicationReference }}</span>
+      </div>
+      <div class="pc-summary-item highlight">
+        <span class="pc-summary-label">Application status</span>
+        <span class="pc-summary-value">{{ displayedStatus() }}</span>
+      </div>
+      <div class="pc-summary-item highlight">
+        <span class="pc-summary-label">Corporate customer identifier</span>
+        <span class="pc-summary-value">{{ active.corporateCustomerIdentifier }}</span>
+      </div>
+      <div class="pc-summary-item">
+        <span class="pc-summary-label">Decision timestamp</span>
+        <span class="pc-summary-value">{{ active.decisionTimestamp }}</span>
+      </div>
+      <div class="pc-summary-item">
+        <span class="pc-summary-label">Decision record identifier</span>
+        <span class="pc-summary-value">{{ active.decisionRecordIdentifier }}</span>
+      </div>
+      <div class="pc-summary-item">
+        <span class="pc-summary-label">Submitted timestamp</span>
+        <span class="pc-summary-value">{{ confirmation().submittedTimestamp }}</span>
+      </div>
     </div>
-    <div class="pc-summary-item">
-      <span class="pc-summary-label">Application status</span>
-      <span class="pc-summary-value">{{ confirmation().applicationStatus }}</span>
+  } @else {
+    <div class="pc-summary-grid">
+      <div class="pc-summary-item highlight">
+        <span class="pc-summary-label">Application reference</span>
+        <span class="pc-summary-value">{{ confirmation().applicationReference }}</span>
+      </div>
+      <div class="pc-summary-item">
+        <span class="pc-summary-label">Application status</span>
+        <span class="pc-summary-value">{{ displayedStatus() }}</span>
+      </div>
+      <div class="pc-summary-item">
+        <span class="pc-summary-label">Submitted timestamp</span>
+        <span class="pc-summary-value">{{ confirmation().submittedTimestamp }}</span>
+      </div>
     </div>
-    <div class="pc-summary-item">
-      <span class="pc-summary-label">Submitted timestamp</span>
-      <span class="pc-summary-value">{{ confirmation().submittedTimestamp }}</span>
+
+    <div class="pc-evaluation-banner" role="status">
+      <span>Automated onboarding decision evaluation started.</span>
     </div>
-  </div>
+  }
 
   <div class="pc-section-title">Application summary (read-only)</div>
 
@@ -52,6 +97,21 @@
       <dd>{{ confirmation().supportingDocumentsSummary }}</dd>
     </div>
   </dl>
+
+  @if (activeDecision(); as active) {
+    <div class="pc-section-title">
+      Policy evaluation results ({{ active.recordLockStatus }})
+    </div>
+    <ul class="pc-rule-list">
+      @for (outcome of active.ruleOutcomes; track outcome.ruleIdentifier) {
+        <li class="pc-rule-item">
+          <span class="pc-rule-id">{{ outcome.ruleIdentifier }}</span>
+          <span class="pc-rule-name">{{ outcome.ruleName }}</span>
+          <span class="pc-rule-result">{{ outcome.ruleResult }}</span>
+        </li>
+      }
+    </ul>
+  }
 
   <div class="pc-info-banner">
     This application is locked as read-only. The reference above is required for all compliance
