@@ -109,4 +109,58 @@ describe('AssistantDrawer', () => {
     component.confirmConsent();
     expect(sessionSignal().assistantConsentGranted).toBe(true);
   });
+
+  it('opens consent only after Upload document and does not open the picker', () => {
+    const next = { ...sessionSignal(), assistantInterfaceState: 'Open' as const };
+    sessionSignal.set(next);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    const picker = fixture.nativeElement.querySelector('#assistant-file-picker') as HTMLElement | null;
+    const clickSpy = picker ? spyOn(picker, 'click') : null;
+
+    component.initiateUpload();
+    fixture.detectChanges();
+
+    expect(component.consentPromptOpen()).toBe(true);
+    expect(clickSpy?.calls.count() ?? 0).toBe(0);
+  });
+
+  it('records consent and enables a fresh upload without opening the picker automatically', () => {
+    const next = { ...sessionSignal(), assistantInterfaceState: 'Open' as const };
+    sessionSignal.set(next);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    component.initiateUpload();
+    component.privacyAcknowledged.set(true);
+    component.extractionConsent.set(true);
+    const picker = fixture.nativeElement.querySelector('#assistant-file-picker') as HTMLElement | null;
+    const clickSpy = picker ? spyOn(picker, 'click') : null;
+    component.confirmConsent();
+    fixture.detectChanges();
+
+    expect(sessionSignal().assistantConsentGranted).toBe(true);
+    expect(component.consentPromptOpen()).toBe(false);
+    expect(clickSpy?.calls.count() ?? 0).toBe(0);
+  });
+
+  it('opens the picker directly for subsequent uploads after consent', () => {
+    const next = {
+      ...sessionSignal(),
+      assistantInterfaceState: 'Open' as const,
+      assistantPrivacyAcknowledged: true,
+      assistantExtractionConsent: true,
+      assistantConsentGranted: true,
+    };
+    sessionSignal.set(next);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    const picker = fixture.nativeElement.querySelector('#assistant-file-picker') as HTMLElement | null;
+    const clickSpy = picker ? spyOn(picker, 'click') : null;
+
+    component.initiateUpload();
+
+    expect(component.consentPromptOpen()).toBe(false);
+    expect(clickSpy?.calls.count()).toBe(1);
+  });
 });

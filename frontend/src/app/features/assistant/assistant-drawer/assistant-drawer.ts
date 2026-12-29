@@ -22,6 +22,8 @@ export class AssistantDrawer {
   readonly privacyAcknowledged = signal(false);
   readonly extractionConsent = signal(false);
   readonly error = signal<string | null>(null);
+  readonly consentPromptOpen = signal(false);
+  readonly consentConfirmationSuccess = signal(false);
   readonly documentType = signal<DocumentType>('CERTIFICATE_OF_INCORPORATION');
   readonly session = this.onboarding.session;
 
@@ -72,6 +74,22 @@ export class AssistantDrawer {
     });
   }
 
+  initiateUpload(): void {
+    this.error.set(null);
+    if (!this.consentRecorded) {
+      this.consentPromptOpen.set(true);
+      this.privacyAcknowledged.set(false);
+      this.extractionConsent.set(false);
+      this.consentConfirmationSuccess.set(false);
+      return;
+    }
+    this.openFilePicker();
+  }
+
+  openFilePicker(): void {
+    document.querySelector<HTMLInputElement>('#assistant-file-picker')?.click();
+  }
+
   confirmConsent(): void {
     this.error.set(null);
     if (!this.privacyAcknowledged()) {
@@ -85,9 +103,24 @@ export class AssistantDrawer {
     this.onboarding
       .updateAssistantConsent(this.privacyAcknowledged(), this.extractionConsent())
       .subscribe({
-        next: (session) => this.onboarding.updateSession(session),
-        error: (err) =>
-          this.error.set(extractApiErrorMessage(err, 'Unable to record assistant consent.')),
+        next: (session) => {
+          this.onboarding.updateSession(session);
+          this.consentPromptOpen.set(false);
+          this.consentConfirmationSuccess.set(true);
+          this.error.set(null);
+        },
+        error: (err) => {
+          const apiMessage = extractApiErrorMessage(err, 'Unable to record assistant consent.');
+          if (apiMessage === 'In-assistant privacy notice acknowledgement missing.') {
+            this.error.set('Acknowledge the privacy notice before enabling automated document extraction.');
+            return;
+          }
+          if (apiMessage === 'Automated document extraction consent missing.') {
+            this.error.set('Provide explicit consent for automated document extraction before uploading.');
+            return;
+          }
+          this.error.set(apiMessage);
+        },
       });
   }
 

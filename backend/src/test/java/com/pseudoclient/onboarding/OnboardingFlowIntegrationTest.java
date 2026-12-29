@@ -323,7 +323,7 @@ class OnboardingFlowIntegrationTest {
                         .param("documentType", "CERTIFICATE_OF_INCORPORATION"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message")
-                        .value("Automated document extraction consent missing."));
+                        .value("In-assistant privacy notice acknowledgement missing."));
 
         mockMvc.perform(put("/api/assistant/sessions/{id}/consent", sessionId)
                         .contentType(MediaType.APPLICATION_JSON)

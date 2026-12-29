@@ -65,8 +65,11 @@ public class AssistantService {
 
     public SessionResponse uploadDocument(String sessionId, DocumentType documentType, MultipartFile file) {
         OnboardingSession session = requireActiveSession(sessionId);
+        if (!session.isAssistantPrivacyAcknowledged()) {
+            throw new OnboardingException(HttpStatus.BAD_REQUEST,
+                    "In-assistant privacy notice acknowledgement missing.");
+        }
         if (!session.isAssistantConsentGranted()
-                || !session.isAssistantPrivacyAcknowledged()
                 || !session.isAssistantExtractionConsent()) {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
                     "Automated document extraction consent missing.");

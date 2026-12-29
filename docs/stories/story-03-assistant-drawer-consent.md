@@ -8,7 +8,7 @@ okrs: []
 invariants: [INV-1, INV-2, INV-3, INV-4]
 context: [docs/architecture.md, docs/reference/prd-assistant.md, docs/reference/prd-client.md]
 after: [story-02]
-refined: false
+refined: true
 hitl: false
 risk: high
 ---
@@ -19,7 +19,7 @@ risk: high
 
 ## Story Goal
 
-Mount the assistant as a root overlay available throughout stages 1–5, retain drawer and assistant session state across Open/Minimised/Closed transitions, and require separate assistant privacy and extraction consent before the first upload. The notice must disclose that bounded locally extracted document text is sent to Gemini for classification and mapping.
+Mount the assistant as a root overlay available throughout stages 1–5, retain drawer and assistant session state across Open/Minimised/Closed transitions, and gate the first upload through the PRD consent flow: an upload attempt with no recorded consent opens the consent prompt and does not select, accept, upload, or analyze a document. The notice must disclose that bounded locally extracted document text is sent to Gemini for classification and mapping.
 
 ## Mapped AC IDs and Section 3 field references
 
@@ -42,7 +42,9 @@ Mount the assistant as a root overlay available throughout stages 1–5, retain 
 
 - Extend `OnboardingSession` with `assistantInterfaceState`, transcript, privacy acknowledgement, and automated extraction consent fields; expose them through the unified session response.
 - Implement assistant state and consent APIs on the existing session ID; accept only `privacyNoticeAcknowledged` and `automatedExtractionConsent` for assistant consent.
-- Require both flags before enabling upload and retain consent only for the active session.
+- Record consent only when both flags are submitted through the confirmation action; retain the flags only for the active session.
+- Reject any upload API request unless both consent flags have been confirmed and persisted; do not store the file, enqueue a job, or begin document analysis when consent is missing.
+- Return the exact AC-22 message when privacy acknowledgement is missing and the exact AC-23 message when extraction consent is missing; do not set either consent flag on a rejected confirmation.
 - Update the in-assistant privacy notice so it identifies Gemini as a third-party processor and says bounded normalized text extracted locally from the uploaded document is sent for classification and mapping. Do not invent a separate exact UI message where the PRD does not specify one.
 - Configure the selected Gemini API product's retention, logging, and training settings to match the privacy notice and bootcamp privacy constraints.
 - Preserve Stage 4 `privacyNoticeAcknowledged` and `dataProcessingConsent` as independent values and keep the existing Stage 4 validator authoritative.
@@ -52,39 +54,53 @@ Mount the assistant as a root overlay available throughout stages 1–5, retain 
 - Mount `AssistantDrawer` from the application root, above—not inside—each stage component.
 - Implement Open, Minimised, and Closed states using the server session state; reopening restores consent, transcript, uploads, extraction status, and pending overwrite list.
 - Keep the current stage and stage form values unchanged while the drawer opens, minimizes, closes, or reopens.
-- Display the in-assistant privacy notice and two independent checkboxes on first upload; enable confirmation only when both are checked.
+- Follow this first-upload UI path in order:
+  1. Render an Upload document action in the open drawer.
+  2. When the user initiates the first upload without both consent flags already recorded, keep the file picker closed and display the in-assistant privacy notice, both independent consent checkboxes, and the exact AC-02 message: `Review the privacy notice and confirm consent to automated document extraction before uploading.`
+  3. Do not select, accept, queue, upload, or analyze a file while the consent prompt is open or until the backend confirms both flags.
+  4. Keep Confirm consent disabled until both checkboxes are selected, as required by Assistant Section 3.2. Submit both flags together only when the user confirms.
+  5. If the consent API returns AC-22 or AC-23, keep the prompt open and display the corresponding exact UI message. The normal UI cannot submit an incomplete confirmation because the action remains disabled.
+  6. On successful consent response, update the shared session, show the AC-03 confirmation message, dismiss the prompt, and enable the Upload document action. Do not auto-open the file picker or auto-submit a pending file; the user initiates upload again and selects a file.
+  7. For later uploads in the same session, open the file picker directly and do not show the consent prompt again.
 - Show the Gemini processor/text disclosure before either assistant consent is recorded; do not imply that raw files or all onboarding data are sent to Gemini.
-- Skip the prompt on subsequent uploads after consent is recorded. Do not set Stage 4 checkboxes from assistant consent.
+- Do not automatically upload a file or infer consent from opening the drawer, selecting a file, or Stage 4 acknowledgements. Do not set Stage 4 checkboxes from assistant consent.
 
 ## Acceptance & Edge-Case Test Checklist
 
-- [x] **Assistant Sections 3.1–3.2:** persist exactly the interface values `Open`, `Minimised`, and `Closed`; persist separate `assistantPrivacyAcknowledged` and `assistantExtractionConsent` flags and the consent confirmation action; retain drawer state, transcript, upload list, status, consent, and overwrite requests for the active session only.
-- [x] **E02-REQ-01 / AC-01, AC-09–AC-11:** drawer opens on any stage 1–5; transitions among all three states retain session data and do not change the stage.
-- [x] **E02-REQ-02 / AC-02–AC-03, AC-08:** upload remains blocked until both assistant consent fields are confirmed; subsequent upload does not repeat the consent prompt.
+- [ ] **Assistant Sections 3.1–3.2:** persist exactly the interface values `Open`, `Minimised`, and `Closed`; persist separate `assistantPrivacyAcknowledged` and `assistantExtractionConsent` flags and the consent confirmation action; retain drawer state, transcript, upload list, status, consent, and overwrite requests for the active session only.
+- [ ] **E02-REQ-01 / AC-01, AC-09–AC-11:** drawer opens on any stage 1–5; transitions among all three states retain session data and do not change the stage.
+- [ ] **Assistant AC-02:** clicking Upload document without recorded consent opens the notice/consent prompt and shows `Review the privacy notice and confirm consent to automated document extraction before uploading.` verbatim; the file picker does not open and no upload or analysis request is sent.
+- [ ] **Assistant AC-03:** selecting both checkboxes and confirming persists both assistant consent flags, leaves both Stage 4 flags unchanged, displays `Consent recorded for automated document extraction during the current session.`, and enables upload; the user must then initiate upload and choose a file.
+- [ ] **Assistant AC-22–AC-23 backend guard:** a request missing privacy acknowledgement returns `In-assistant privacy notice acknowledgement missing.`; a request missing extraction consent returns `Automated document extraction consent missing.`; neither request records consent or starts upload/analysis.
+- [ ] **Assistant AC-22–AC-23 frontend path:** Confirm consent is disabled until both checkboxes are selected. If an invalid confirmation response is returned, the prompt stays open and displays `Acknowledge the privacy notice before enabling automated document extraction.` or `Provide explicit consent for automated document extraction before uploading.` as applicable.
+- [ ] **Assistant AC-08:** after both flags are recorded, subsequent upload opens the file picker directly and does not show the consent prompt again.
+- [ ] **E02-REQ-02:** consent flags are recorded only after the user confirms both selections; upload API rejects requests unless both are persisted.
 - [ ] **E02-REQ-04:** before consent, the notice discloses Gemini processing of bounded normalized extracted text for classification and mapping; the configured provider retention/logging/training settings are consistent with that notice.
-- [x] Consent flags and transcript are returned from the existing session and disappear on session destruction.
-- [x] **E02-REQ-03 / AC-22–AC-24:** either missing consent is rejected; Stage 4 cannot advance without both Stage 4 acknowledgements, regardless of assistant consent.
+- [ ] Consent flags and transcript are returned from the existing session and disappear on session destruction.
+- [ ] **E02-REQ-03 / AC-24:** Stage 4 cannot advance without both Stage 4 acknowledgements, regardless of assistant consent.
 - [ ] **Client AC-06, AC-36–AC-40:** valid Stage 4 values advance to Stage 5; turnover `0.00` and negative values return `Expected annual turnover must be greater than 0.00 EUR.` / `Annual turnover must exceed 0.00 EUR.`; source of funds over 500 characters returns `Source of funds must not exceed 500 characters.` / `Source of funds exceeded 500 characters.`; no transaction country returns `Select at least one primary transaction country.` / `Primary transaction country selection is empty.`; missing Stage 4 privacy acknowledgement returns `Acknowledge the GDPR privacy notice before continuing.` / `GDPR privacy notice acknowledgement missing.`; missing data-processing consent returns `Provide explicit data processing consent before continuing.` / `GDPR data processing consent missing.`
-- [x] The assistant drawer is inaccessible if AC-21's active authenticated session guard fails.
+- [ ] The assistant drawer is inaccessible if AC-21's active authenticated session guard fails.
 
 ## Test Tasks
 
-- [x] Add API tests proving consent confirmation is enabled only when both assistant flags are true, either missing flag blocks upload, and consent never changes either Stage 4 flag.
-- [x] Add component tests for Open/Minimised/Closed transitions and reopening after each transition while the current stage and form values remain unchanged.
-- Add Stage 4 UI/API integration tests for Client AC-06 and AC-36–AC-40, including exact validation messages and successful continuation only after both distinct Stage 4 acknowledgements are selected.
-- Verify the first-upload disclosure appears before either assistant consent is recorded and that raw document bytes, transcript, authentication material, and unrelated onboarding fields are excluded from Gemini requests.
+- [ ] Add API tests proving both assistant flags are recorded only on valid confirmation, either missing flag blocks upload, and assistant consent never changes either Stage 4 flag.
+- [ ] Add component tests for Open/Minimised/Closed transitions and reopening after each transition while the current stage and form values remain unchanged.
+- [ ] Add a component test proving first click on Upload document without stored consent opens the prompt, displays the exact AC-02 message, leaves the file picker closed, and makes no upload, extraction, or consent request.
+- [ ] Add a consent-flow component test proving the confirm action remains disabled unless both boxes are selected; successful confirmation shows the exact AC-03 message and enables a fresh user-initiated upload without auto-opening the picker.
+- [ ] Add frontend/API error tests proving AC-22 and AC-23 failures keep the consent prompt open, display the matching exact UI message, record no consent, and start no upload or analysis.
+- [ ] Add a subsequent-upload component test proving recorded consent skips the prompt and opens the file picker directly.
+- [ ] Add Stage 4 UI/API integration tests for Client AC-06 and AC-36–AC-40, including exact validation messages and successful continuation only after both distinct Stage 4 acknowledgements are selected.
+- [ ] Verify the first-upload disclosure appears before either assistant consent is recorded and that raw document bytes, transcript, authentication material, and unrelated onboarding fields are excluded from Gemini requests.
 
 ## Dev Agent Record
 
-**Baseline:** `30a1d417bd9dffcc61cfa41a811ed6be91fc1572`
+**Implementation started:** 2026-12-29
 
-Implementation started on the existing `main` branch by developer choice.
-
-Implemented root-mounted drawer state, separate assistant consent flags, assistant consent/upload APIs, session state response fields, and session cleanup. Added backend consent/upload integration coverage and Angular drawer transition/consent component coverage.
-
-Added the complete Section 3.1 display fields: accepted Open/Minimised/Closed state, conversation history, document upload input, extraction progress status, and uploaded document name/type/file size/carry-over status.
-
-Verification: `mvn test -q` passed 9 tests; `npm run build -- --configuration development` passed; live backend and frontend endpoints responded successfully. ChromeHeadless frontend unit execution was not available because Google Chrome is not installed.
+- Baseline revision: `eab30e17824eaeaa014f7582f5ffe4c6fddd034f`
+- Implemented the first-upload consent prompt as a user-initiated action; the drawer no longer exposes consent fields until Upload document is clicked.
+- Added exact AC-22/AC-23 frontend mappings for backend consent failures.
+- Updated assistant upload guard to distinguish missing privacy acknowledgement from missing extraction consent.
+- Verification: `mvn -q test` passed; `cd frontend && npm run build` passed; live backend AC-22 rejection verified.
 
 ## QA Results
 
