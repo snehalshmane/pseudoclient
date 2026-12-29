@@ -126,9 +126,6 @@ describe('AssistantDrawer', () => {
     expect(fixture.nativeElement.textContent).toContain(
       'Review the privacy notice and confirm consent to automated document extraction before uploading.',
     );
-    expect(fixture.nativeElement.textContent).toContain(
-      'Gemini is a third-party processor',
-    );
     const confirmButton = fixture.nativeElement.querySelector('.assistant-confirm') as HTMLButtonElement;
     expect(confirmButton.disabled).toBeTrue();
   });

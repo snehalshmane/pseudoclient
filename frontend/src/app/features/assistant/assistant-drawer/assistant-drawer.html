@@ -24,11 +24,6 @@
             <p class="assistant-message">
               Review the privacy notice and confirm consent to automated document extraction before uploading.
             </p>
-            <p>
-              Gemini is a third-party processor used to classify the document and map bounded, locally extracted
-              normalized text for this onboarding session. Raw document bytes and unrelated onboarding data are not
-              sent. Authentication material and transcript text are not included.
-            </p>
             <label>
               <input type="checkbox" [checked]="privacyAcknowledged()" (change)="privacyAcknowledged.set($any($event.target).checked)" />
               I acknowledge the in-assistant privacy notice.

@@ -451,22 +451,22 @@ public class OnboardingService {
     private void validateBankingRequest(BankingProfileRequest request) {
         if (request.expectedAnnualTurnover() == null || request.expectedAnnualTurnover().compareTo(BigDecimal.ZERO) <= 0) {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
-                    "Expected annual turnover must be greater than 0.00 EUR.");
+                    "Annual turnover must exceed 0.00 EUR.");
         }
         if (request.primaryTransactionCountries() == null || request.primaryTransactionCountries().isEmpty()) {
-            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Select at least one primary transaction country.");
+            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Primary transaction country selection is empty.");
         }
         ValidationSupport.requireText(request.sourceOfFunds(), "Source of funds is required.");
         if (request.sourceOfFunds().trim().length() > 500) {
-            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Source of funds must not exceed 500 characters.");
+            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Source of funds exceeded 500 characters.");
         }
         if (!request.privacyNoticeAcknowledged()) {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
-                    "Acknowledge the GDPR privacy notice before continuing.");
+                    "GDPR privacy notice acknowledgement missing.");
         }
         if (!request.dataProcessingConsent()) {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
-                    "Provide explicit data processing consent before continuing.");
+                    "GDPR data processing consent missing.");
         }
     }
 
