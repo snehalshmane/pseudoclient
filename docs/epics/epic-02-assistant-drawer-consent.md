@@ -1,6 +1,6 @@
 # Epic 2 — Persistent Assistant Drawer & Isolated In-Session GDPR Consent
 
-**Status:** Approved
+**Status:** Done
 
 ## Outcome
 

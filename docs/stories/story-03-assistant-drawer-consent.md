@@ -15,7 +15,7 @@ risk: high
 
 # Story 03 — Persistent assistant drawer and isolated consent
 
-**Status:** Ready for Review
+**Status:** Done
 
 ## Story Goal
 
