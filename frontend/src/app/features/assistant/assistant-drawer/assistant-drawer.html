@@ -80,7 +80,12 @@
         <section class="assistant-section">
           <h3>Uploaded documents</h3>
           @for (document of assistantDocumentEntries(); track document.type) {
-            <p>{{ document.name }} · {{ formatSize(document.size) }}</p>
+            <p>
+              <strong>{{ document.name }}</strong><br />
+              Detected type: {{ document.detectedType }}<br />
+              Size: {{ formatSize(document.size) }}<br />
+              Stage five: {{ document.carryOverStatus }}
+            </p>
           }
         </section>
       }

@@ -10,6 +10,8 @@ public class UploadedDocument {
     private long sizeBytes;
     private Instant uploadedAt;
     private boolean verified;
+    private String detectedDocumentType;
+    private String stageFiveCarryOverStatus;
 
     public DocumentType getType() { return type; }
     public void setType(DocumentType type) { this.type = type; }
@@ -25,4 +27,8 @@ public class UploadedDocument {
     public void setUploadedAt(Instant uploadedAt) { this.uploadedAt = uploadedAt; }
     public boolean isVerified() { return verified; }
     public void setVerified(boolean verified) { this.verified = verified; }
+    public String getDetectedDocumentType() { return detectedDocumentType; }
+    public void setDetectedDocumentType(String detectedDocumentType) { this.detectedDocumentType = detectedDocumentType; }
+    public String getStageFiveCarryOverStatus() { return stageFiveCarryOverStatus; }
+    public void setStageFiveCarryOverStatus(String stageFiveCarryOverStatus) { this.stageFiveCarryOverStatus = stageFiveCarryOverStatus; }
 }

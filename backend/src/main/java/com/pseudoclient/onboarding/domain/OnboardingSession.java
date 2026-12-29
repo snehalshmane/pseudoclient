@@ -37,7 +37,7 @@ public class OnboardingSession {
     private boolean assistantConsentGranted;
     private final List<String> conversationHistory = new ArrayList<>();
     private final Map<DocumentType, UploadedDocument> assistantDocuments = new EnumMap<>(DocumentType.class);
-    private String extractionProgressStatus = "Idle";
+    private String extractionProgressStatus = "Consent required";
     private final List<String> pendingOverwriteRequests = new ArrayList<>();
     private final List<String> skippedFields = new ArrayList<>();
     private final List<String> assistantFilledFields = new ArrayList<>();

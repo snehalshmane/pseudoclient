@@ -92,6 +92,8 @@ public class AssistantService {
             document.setSizeBytes(stored.sizeBytes());
             document.setUploadedAt(Instant.now());
             document.setVerified(true);
+            document.setDetectedDocumentType(detectedDocumentTypeLabel(documentType));
+            document.setStageFiveCarryOverStatus("Carried forward to stage five");
             session.getAssistantDocuments().put(documentType, document);
             session.getDocuments().put(documentType, document);
             session.setExtractionProgressStatus("Completed");
@@ -101,6 +103,14 @@ public class AssistantService {
         } finally {
             session.getExtractionLock().set(false);
         }
+    }
+
+    private String detectedDocumentTypeLabel(DocumentType documentType) {
+        return switch (documentType) {
+            case CERTIFICATE_OF_INCORPORATION -> "Certificate of incorporation";
+            case ARTICLES_OF_ASSOCIATION -> "Articles of association";
+            case IDENTITY_DOCUMENT -> "Identity document for beneficial owner or authorised signatory";
+        };
     }
 
     private OnboardingSession requireActiveSession(String sessionId) {

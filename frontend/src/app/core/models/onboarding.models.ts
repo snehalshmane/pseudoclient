@@ -89,6 +89,8 @@ export interface UploadedDocument {
   sizeBytes: number;
   uploadedAt: string;
   verified: boolean;
+  detectedDocumentType?: string | null;
+  stageFiveCarryOverStatus?: string | null;
 }
 
 export type SessionStatus = 'IN_PROGRESS' | 'SUBMITTED_FOR_COMPLIANCE_REVIEW';

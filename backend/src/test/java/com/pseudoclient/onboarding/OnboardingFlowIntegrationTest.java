@@ -261,7 +261,8 @@ class OnboardingFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assistantInterfaceState").value("Closed"))
                 .andExpect(jsonPath("$.assistantPrivacyAcknowledged").value(false))
-                .andExpect(jsonPath("$.assistantExtractionConsent").value(false));
+                .andExpect(jsonPath("$.assistantExtractionConsent").value(false))
+                .andExpect(jsonPath("$.extractionProgressStatus").value("Consent required"));
 
         mockMvc.perform(put("/api/assistant/sessions/{id}/interface-state", sessionId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -336,7 +337,11 @@ class OnboardingFlowIntegrationTest {
                 .andExpect(jsonPath("$.assistantDocuments.CERTIFICATE_OF_INCORPORATION.originalFileName")
                         .value("certificate.pdf"))
                 .andExpect(jsonPath("$.documents.CERTIFICATE_OF_INCORPORATION.originalFileName")
-                        .value("certificate.pdf"));
+                        .value("certificate.pdf"))
+                .andExpect(jsonPath("$.assistantDocuments.CERTIFICATE_OF_INCORPORATION.detectedDocumentType")
+                        .value("Certificate of incorporation"))
+                .andExpect(jsonPath("$.assistantDocuments.CERTIFICATE_OF_INCORPORATION.stageFiveCarryOverStatus")
+                        .value("Carried forward to stage five"));
 
         mockMvc.perform(get("/api/assistant/sessions/{id}/state", "unknown-session"))
                 .andExpect(status().isNotFound())

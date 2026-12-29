@@ -82,6 +82,8 @@ Implementation started on the existing `main` branch by developer choice.
 
 Implemented root-mounted drawer state, separate assistant consent flags, assistant consent/upload APIs, session state response fields, and session cleanup. Added backend consent/upload integration coverage and Angular drawer transition/consent component coverage.
 
+Added the complete Section 3.1 display fields: accepted Open/Minimised/Closed state, conversation history, document upload input, extraction progress status, and uploaded document name/type/file size/carry-over status.
+
 Verification: `mvn test -q` passed 9 tests; `npm run build -- --configuration development` passed; live backend and frontend endpoints responded successfully. ChromeHeadless frontend unit execution was not available because Google Chrome is not installed.
 
 ## QA Results

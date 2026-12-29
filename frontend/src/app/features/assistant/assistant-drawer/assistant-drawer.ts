@@ -113,7 +113,13 @@ export class AssistantDrawer {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  assistantDocumentEntries(): { type: DocumentType; name: string; size: number }[] {
+  assistantDocumentEntries(): {
+    type: DocumentType;
+    name: string;
+    size: number;
+    detectedType: string;
+    carryOverStatus: string;
+  }[] {
     const session = this.session();
     if (!session) {
       return [];
@@ -122,6 +128,8 @@ export class AssistantDrawer {
       type: type as DocumentType,
       name: document.originalFileName,
       size: document.sizeBytes,
+      detectedType: document.detectedDocumentType ?? 'Selected document type',
+      carryOverStatus: document.stageFiveCarryOverStatus ?? 'Not carried forward',
     }));
   }
 }

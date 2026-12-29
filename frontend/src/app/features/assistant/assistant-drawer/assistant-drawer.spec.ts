@@ -30,7 +30,7 @@ describe('AssistantDrawer', () => {
     assistantConsentGranted: false,
     conversationHistory: [],
     assistantDocuments: {},
-    extractionProgressStatus: 'Idle',
+    extractionProgressStatus: 'Consent required',
     pendingOverwriteRequests: [],
     skippedFields: [],
     assistantFilledFields: [],
