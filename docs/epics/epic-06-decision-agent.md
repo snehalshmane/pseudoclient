@@ -26,6 +26,7 @@ Evaluate every submitted application automatically against all six configured ba
 
 ## Stories
 
+- [Epic 6 demo guide](epic-06-demo-guide.md)
 - [Story 08 — Submission-triggered evaluation and Active outcome](../stories/story-08-decision-active-outcome.md)
 - [Story 09 — Policy rejection and complete rule reasons](../stories/story-09-decision-rejection-outcome.md)
 - [Story 10 — Evaluation safety, idempotency, and decision access](../stories/story-10-decision-safety-and-access.md)

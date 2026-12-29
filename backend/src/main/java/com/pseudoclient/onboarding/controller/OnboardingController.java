@@ -17,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -118,6 +119,26 @@ public class OnboardingController {
 
     @GetMapping("/sessions/{sessionId}/decision")
     public DecisionOutcomeResponse getDecision(@PathVariable String sessionId) {
+        return onboardingService.getDecision(sessionId);
+    }
+
+    @PutMapping("/sessions/{sessionId}/decision")
+    public DecisionOutcomeResponse updateDecisionViaPut(@PathVariable String sessionId,
+                                                        @RequestBody(required = false) java.util.Map<String, Object> body) {
+        onboardingService.guardDecisionReadOnly(sessionId);
+        return onboardingService.getDecision(sessionId);
+    }
+
+    @PatchMapping("/sessions/{sessionId}/decision")
+    public DecisionOutcomeResponse updateDecisionViaPatch(@PathVariable String sessionId,
+                                                          @RequestBody(required = false) java.util.Map<String, Object> body) {
+        onboardingService.guardDecisionReadOnly(sessionId);
+        return onboardingService.getDecision(sessionId);
+    }
+
+    @DeleteMapping("/sessions/{sessionId}/decision")
+    public DecisionOutcomeResponse deleteDecision(@PathVariable String sessionId) {
+        onboardingService.guardDecisionReadOnly(sessionId);
         return onboardingService.getDecision(sessionId);
     }
 }

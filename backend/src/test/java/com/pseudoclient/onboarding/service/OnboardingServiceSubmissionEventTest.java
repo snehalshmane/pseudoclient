@@ -105,8 +105,9 @@ class OnboardingServiceSubmissionEventTest {
                 new OnboardingProperties.Storage(
                         Path.of("target", "test-uploads", "event-unit").toString(), 10485760L),
                 new OnboardingProperties.Session(120));
-        return new OnboardingService(new InMemoryOnboardingSessionStore(properties),
-                new FileStorageService(properties), store, new ApplicationReferenceGenerator(), publisher);
+        FileStorageService fileStorageService = new FileStorageService(properties);
+        return new OnboardingService(new InMemoryOnboardingSessionStore(properties, fileStorageService),
+                fileStorageService, store, new ApplicationReferenceGenerator(), publisher);
     }
 
     private String completeStagesThroughDocuments(OnboardingService service) {

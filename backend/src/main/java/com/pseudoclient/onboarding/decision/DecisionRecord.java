@@ -61,6 +61,14 @@ public record DecisionRecord(
                 throw new IllegalArgumentException("Active decision requires all six rule outcomes to be Pass.");
             }
         }
+        if (OUTCOME_REJECTED.equals(decisionOutcome)) {
+            if (corporateCustomerIdentifier != null && !corporateCustomerIdentifier.isBlank()) {
+                throw new IllegalArgumentException("Rejected decision must not have a corporate customer identifier.");
+            }
+            if (ruleOutcomes.stream().noneMatch(outcome -> outcome.ruleResult() == RuleResult.Fail)) {
+                throw new IllegalArgumentException("Rejected decision requires at least one Fail rule outcome.");
+            }
+        }
     }
 
     public static DecisionRecord active(String decisionRecordIdentifier, String applicationReference,
@@ -68,6 +76,14 @@ public record DecisionRecord(
                                         String evaluationDurationSeconds, List<RuleOutcome> ruleOutcomes) {
         return new DecisionRecord(decisionRecordIdentifier, applicationReference, OUTCOME_ACTIVE,
                 MODE_FULLY_AUTOMATED, corporateCustomerIdentifier, decisionTimestamp,
+                evaluationDurationSeconds, ruleOutcomes, LOCK_READ_ONLY);
+    }
+
+    public static DecisionRecord rejected(String decisionRecordIdentifier, String applicationReference,
+                                          String decisionTimestamp, String evaluationDurationSeconds,
+                                          List<RuleOutcome> ruleOutcomes) {
+        return new DecisionRecord(decisionRecordIdentifier, applicationReference, OUTCOME_REJECTED,
+                MODE_FULLY_AUTOMATED, null, decisionTimestamp,
                 evaluationDurationSeconds, ruleOutcomes, LOCK_READ_ONLY);
     }
 

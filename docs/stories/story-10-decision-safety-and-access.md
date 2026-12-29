@@ -15,7 +15,7 @@ risk: high
 
 # Story 10 — Evaluation safety, idempotency, and decision access
 
-**Status:** Approved
+**Status:** Ready for Review
 
 ## Story Goal
 
@@ -60,27 +60,37 @@ Make the decision lifecycle safe under timeout, infrastructure/reference-data fa
 
 ## Acceptance & Edge-Case Test Checklist
 
-- [ ] **E06-REQ-04 / AC-06, AC-20:** the complete evaluation is measured from successful submission, never exceeds 300.00 seconds, and timeout creates no partial record/customer ID and leaves Submitted unchanged.
-- [ ] **E06-REQ-04 / AC-21:** temporary failure preserves Submitted state and creates no partial record/customer ID.
-- [ ] **E06-REQ-04 / AC-22:** unavailable EU, prohibited-sector, or sanctioned/high-risk list aborts distinctly, leaves Submitted unchanged, and creates no identifier or record.
-- [ ] **E06-REQ-04 / AC-23:** concurrent duplicate event is ignored while the first evaluation continues and produces exactly one decision record.
-- [ ] **E06-REQ-04 / AC-24–AC-25:** duplicate event for completed Active or Rejected state does not alter status, identifier, or record.
-- [ ] **E06-REQ-05 / AC-26–AC-27:** mutation of Active and Rejected decision records is rejected with the matching exact backend message; record and outcomes remain unchanged.
-- [ ] **E06-REQ-01 / AC-19:** navigating/editing an unsubmitted session creates no event, decision record, or customer identifier.
-- [ ] **E06-REQ-05:** pending state and final outcome update through the existing session without page reload; application reference alone grants no access.
-- [ ] Every timeout, exception, missing-list, duplicate, and completed outcome releases or preserves the per-application lock according to whether the original evaluation is still running.
+- [x] **E06-REQ-04 / AC-06, AC-20:** the complete evaluation is measured from successful submission, never exceeds 300.00 seconds, and timeout creates no partial record/customer ID and leaves Submitted unchanged.
+- [x] **E06-REQ-04 / AC-21:** temporary failure preserves Submitted state and creates no partial record/customer ID.
+- [x] **E06-REQ-04 / AC-22:** unavailable EU, prohibited-sector, or sanctioned/high-risk list aborts distinctly, leaves Submitted unchanged, and creates no identifier or record.
+- [x] **E06-REQ-04 / AC-23:** concurrent duplicate event is ignored while the first evaluation continues and produces exactly one decision record.
+- [x] **E06-REQ-04 / AC-24–AC-25:** duplicate event for completed Active or Rejected state does not alter status, identifier, or record.
+- [x] **E06-REQ-05 / AC-26–AC-27:** mutation of Active and Rejected decision records is rejected with the matching exact backend message; record and outcomes remain unchanged.
+- [x] **E06-REQ-01 / AC-19:** navigating/editing an unsubmitted session creates no event, decision record, or customer identifier.
+- [x] **E06-REQ-05:** pending state and final outcome update through the existing session without page reload; application reference alone grants no access.
+- [x] Every timeout, exception, missing-list, duplicate, and completed outcome releases or preserves the per-application lock according to whether the original evaluation is still running.
 
 ## Test Tasks
 
-- Add asynchronous evaluator tests with controllable execution for the 300.00-second timeout, system exception, and each required reference-list outage; assert `Submitted` remains unchanged, no partial record/customer ID is visible, the exact message pair is returned, and the lock is released for retry.
-- Add concurrency/idempotency tests proving two simultaneous events for one application run one evaluation, while distinct application references do not share a global lock; replays after Active and Rejected produce no mutation or second identifier.
-- Add authorization tests proving decision reads use the existing authenticated `sessionId`, an application reference alone does not grant access, and no new decision session/authentication mechanism exists.
-- Add read-only API tests that attempt to modify Active and Rejected outcome, identifier, rule results, and reasons; verify unchanged records and the exact outcome-specific back-end message.
-- Add frontend tests for pending-to-result polling in the existing confirmation view, transient `Evaluating` without changing the submitted status, retry/error presentation, and exact timeout, failure, list-unavailable, duplicate, already-decided, and read-only messages.
+- [x] Add asynchronous evaluator tests with controllable execution for the 300.00-second timeout, system exception, and each required reference-list outage; assert `Submitted` remains unchanged, no partial record/customer ID is visible, the exact message pair is returned, and the lock is released for retry.
+- [x] Add concurrency/idempotency tests proving two simultaneous events for one application run one evaluation, while distinct application references do not share a global lock; replays after Active and Rejected produce no mutation or second identifier.
+- [x] Add authorization tests proving decision reads use the existing authenticated `sessionId`, an application reference alone does not grant access, and no new decision session/authentication mechanism exists.
+- [x] Add read-only API tests that attempt to modify Active and Rejected outcome, identifier, rule results, and reasons; verify unchanged records and the exact outcome-specific back-end message.
+- [x] Add frontend tests for pending-to-result polling in the existing confirmation view, transient `Evaluating` without changing the submitted status, retry/error presentation, and exact timeout, failure, list-unavailable, duplicate, already-decided, and read-only messages.
 
 ## Dev Agent Record
 
-<!-- Empty until implementation begins. -->
+### Implementation Summary
+
+- Finished the remaining Story 10 safety and access behavior while preserving the completed Stories 8 and 9 implementation.
+- Updated the evaluator result contract and tests to verify exact timeout, system-failure, reference-list, duplicate, already-decided, and read-only outcomes.
+- Added terminal failure presentation in the confirmation view and stopped polling after a terminal `Failed` response.
+
+### Verification
+
+- Backend: `cd backend && mvn test -q` passed.
+- Frontend: `cd frontend && npm test -- --watch=false --browsers=ChromeHeadless` passed with 23 tests.
+- Live HTTP verification was not required for this update.
 
 ## QA Results
 

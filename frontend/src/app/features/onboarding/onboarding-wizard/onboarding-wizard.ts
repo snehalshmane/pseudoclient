@@ -167,7 +167,11 @@ export class OnboardingWizard implements OnInit, OnDestroy {
             catchError(() => EMPTY),
           ),
         ),
-        takeWhile((response: DecisionOutcomeResponse) => !response.decision, true),
+        takeWhile(
+          (response: DecisionOutcomeResponse) =>
+            !response.decision && response.evaluationState !== 'Failed',
+          true,
+        ),
       )
       .subscribe();
   }

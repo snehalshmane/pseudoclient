@@ -9,6 +9,14 @@
         </p>
       </div>
     </div>
+  } @else if (rejectedDecision()) {
+    <div class="pc-confirmation-banner">
+      <mat-icon class="pc-confirmation-icon pc-rejected-icon" aria-hidden="true">cancel</mat-icon>
+      <div>
+        <h1 class="pc-card-title">Onboarding application rejected</h1>
+        <p class="pc-card-subtitle rejection-message">{{ rejectionMessage() }}</p>
+      </div>
+    </div>
   } @else {
     <div class="pc-confirmation-banner">
       <mat-icon class="pc-confirmation-icon" aria-hidden="true">check_circle</mat-icon>
@@ -48,6 +56,29 @@
         <span class="pc-summary-value">{{ confirmation().submittedTimestamp }}</span>
       </div>
     </div>
+  } @else if (rejectedDecision(); as rejected) {
+    <div class="pc-summary-grid rejected-grid">
+      <div class="pc-summary-item highlight">
+        <span class="pc-summary-label">Application reference</span>
+        <span class="pc-summary-value">{{ rejected.applicationReference }}</span>
+      </div>
+      <div class="pc-summary-item highlight">
+        <span class="pc-summary-label">Application status</span>
+        <span class="pc-summary-value">{{ displayedStatus() }}</span>
+      </div>
+      <div class="pc-summary-item">
+        <span class="pc-summary-label">Decision timestamp</span>
+        <span class="pc-summary-value">{{ rejected.decisionTimestamp }}</span>
+      </div>
+      <div class="pc-summary-item">
+        <span class="pc-summary-label">Decision record identifier</span>
+        <span class="pc-summary-value">{{ rejected.decisionRecordIdentifier }}</span>
+      </div>
+      <div class="pc-summary-item">
+        <span class="pc-summary-label">Submitted timestamp</span>
+        <span class="pc-summary-value">{{ confirmation().submittedTimestamp }}</span>
+      </div>
+    </div>
   } @else {
     <div class="pc-summary-grid">
       <div class="pc-summary-item highlight">
@@ -64,9 +95,16 @@
       </div>
     </div>
 
-    <div class="pc-evaluation-banner" role="status">
-      <span>Automated onboarding decision evaluation started.</span>
-    </div>
+    @if (showEvaluationStarted()) {
+      <div class="pc-evaluation-banner" role="status">
+        <span>Automated onboarding decision evaluation started.</span>
+      </div>
+    }
+    @if (failureMessage(); as failure) {
+      <div class="pc-evaluation-error" role="alert">
+        <span>{{ failure }}</span>
+      </div>
+    }
   }
 
   <div class="pc-section-title">Application summary (read-only)</div>
@@ -98,16 +136,31 @@
     </div>
   </dl>
 
-  @if (activeDecision(); as active) {
+  @if (rejectedDecision()) {
+    <div class="pc-section-title">Rejection policy reasons</div>
+    <ul class="pc-rejection-list" aria-label="Rejection policy reasons">
+      @for (outcome of failedRuleOutcomes(); track outcome.ruleIdentifier) {
+        <li class="pc-rejection-item">
+          <div class="pc-rejection-heading">
+            <span class="pc-rule-id">{{ outcome.ruleIdentifier }}</span>
+            <span class="pc-reason-name">{{ outcome.ruleName }}</span>
+          </div>
+          <span class="pc-reason-text">{{ outcome.failureReason }}</span>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (decidedRecord(); as decided) {
     <div class="pc-section-title">
-      Policy evaluation results ({{ active.recordLockStatus }})
+      Policy evaluation results ({{ decided.recordLockStatus }})
     </div>
     <ul class="pc-rule-list">
-      @for (outcome of active.ruleOutcomes; track outcome.ruleIdentifier) {
+      @for (outcome of decided.ruleOutcomes; track outcome.ruleIdentifier) {
         <li class="pc-rule-item">
           <span class="pc-rule-id">{{ outcome.ruleIdentifier }}</span>
           <span class="pc-rule-name">{{ outcome.ruleName }}</span>
-          <span class="pc-rule-result">{{ outcome.ruleResult }}</span>
+          <span class="pc-rule-result" [class.fail]="outcome.ruleResult === 'Fail'">{{ outcome.ruleResult }}</span>
         </li>
       }
     </ul>

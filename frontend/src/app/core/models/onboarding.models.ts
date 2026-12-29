@@ -170,6 +170,8 @@ export interface DecisionOutcomeResponse {
   corporateCustomerIdentifier: string | null;
   decisionTimestamp: string | null;
   decision: DecisionRecord | null;
+  uiMessage?: string | null;
+  backendMessage?: string | null;
 }
 
 export interface ApiError {

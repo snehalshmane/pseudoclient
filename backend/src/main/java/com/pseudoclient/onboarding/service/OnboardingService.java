@@ -255,15 +255,42 @@ public class OnboardingService {
 
     public DecisionOutcomeResponse getDecision(String sessionId) {
         OnboardingSession session = requireSession(sessionId);
+        requireAuthenticatedEntry(session);
         Optional<SubmittedApplicationState> state = submittedApplicationStore.findBySessionId(sessionId);
         if (state.isPresent()) {
-            return DecisionOutcomeResponse.from(state.get());
+            Optional<InMemorySubmittedApplicationStore.FailureNotice> notice =
+                    submittedApplicationStore.failureNotice(state.get().applicationReference());
+            return DecisionOutcomeResponse.from(
+                    state.get(),
+                    notice.map(InMemorySubmittedApplicationStore.FailureNotice::uiMessage).orElse(null),
+                    notice.map(InMemorySubmittedApplicationStore.FailureNotice::backendMessage).orElse(null));
         }
         if (!session.isSubmitted()) {
             throw new OnboardingException(HttpStatus.CONFLICT,
                     "Application has not been submitted for compliance review.");
         }
         throw new OnboardingException(HttpStatus.NOT_FOUND, "Submitted application snapshot not found.");
+    }
+
+    public void guardDecisionReadOnly(String sessionId) {
+        OnboardingSession session = requireSession(sessionId);
+        requireAuthenticatedEntry(session);
+        Optional<SubmittedApplicationState> state = submittedApplicationStore.findBySessionId(sessionId);
+        if (state.isPresent() && state.get().decisionRecord() != null) {
+            throw new OnboardingException(HttpStatus.CONFLICT,
+                    "Modification blocked on read-only "
+                            + state.get().decisionRecord().decisionOutcome() + " decision record.");
+        }
+        guardWritable(session);
+        throw new OnboardingException(HttpStatus.CONFLICT,
+                "Application has not been submitted for compliance review.");
+    }
+
+    private void requireAuthenticatedEntry(OnboardingSession session) {
+        if (!session.isAuthenticatedOnEntry()) {
+            throw new OnboardingException(HttpStatus.UNAUTHORIZED,
+                    "Unauthenticated access to onboarding portal rejected.");
+        }
     }
 
     private OnboardingSession requireSession(String sessionId) {

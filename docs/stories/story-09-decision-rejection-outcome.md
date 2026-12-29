@@ -15,7 +15,7 @@ risk: high
 
 # Story 09 — Policy rejection and complete rule reasons
 
-**Status:** Approved
+**Status:** Ready for Review
 
 ## Story Goal
 
@@ -59,15 +59,15 @@ For any submitted application failing one or more bank policy rules, automatical
 
 ## Acceptance & Edge-Case Test Checklist
 
-- [ ] **E06-REQ-02 / AC-10–AC-17:** each individual failure maps to the specified POL rule and its exact backend message; status becomes Rejected and no customer ID is generated.
-- [ ] POL-01 checks incorporation and registered-office country separately and identifies the failing country.
-- [ ] POL-02 checks all beneficial owners, or only the senior managing official when the alternative declaration is selected.
-- [ ] POL-03 rejects only a value greater than EUR 50,000,000.00; exactly the ceiling passes.
-- [ ] POL-04 compares canonical NACE codes; POL-05 reports all offending transaction countries.
-- [ ] POL-06 reports each missing mandatory item and does not penalize omitted optional data or Articles.
-- [ ] **E06-REQ-03 / AC-18:** two or more failed rules appear together in the immutable record and UI, with all failure reasons; status is Rejected and no customer ID exists.
-- [ ] Every evaluation retains six outcomes, including Pass outcomes for rules that did not fail.
-- [ ] No policy list is hardcoded or substituted when configured data is missing; Story 10 handles that abort path.
+- [x] **E06-REQ-02 / AC-10–AC-17:** each individual failure maps to the specified POL rule and its exact backend message; status becomes Rejected and no customer ID is generated.
+- [x] POL-01 checks incorporation and registered-office country separately and identifies the failing country.
+- [x] POL-02 checks all beneficial owners, or only the senior managing official when the alternative declaration is selected.
+- [x] POL-03 rejects only a value greater than EUR 50,000,000.00; exactly the ceiling passes.
+- [x] POL-04 compares canonical NACE codes; POL-05 reports all offending transaction countries.
+- [x] POL-06 reports each missing mandatory item and does not penalize omitted optional data or Articles.
+- [x] **E06-REQ-03 / AC-18:** two or more failed rules appear together in the immutable record and UI, with all failure reasons; status is Rejected and no customer ID exists.
+- [x] Every evaluation retains six outcomes, including Pass outcomes for rules that did not fail.
+- [x] No policy list is hardcoded or substituted when configured data is missing; Story 10 handles that abort path.
 
 ## Test Tasks
 
@@ -79,7 +79,22 @@ For any submitted application failing one or more bank policy rules, automatical
 
 ## Dev Agent Record
 
-<!-- Empty until implementation begins. -->
+### Implementation Summary
+
+- Added `DecisionMessages` single-rule/multi-rule Rejected UI and back-end constants and mapping helpers, and extended `DecisionOutcomeResponse` with nullable `uiMessage`/`backendMessage` plus `uiMessage` selection for Active and Rejected payloads.
+- Added `DecisionRecord.rejected(...)` factory and constructor invariants (Rejected requires at least one `Fail` outcome and `corporateCustomerIdentifier == null`); `DecisionEvaluationService` now commits an immutable `Rejected` record via `InMemorySubmittedApplicationStore.commitDecision` (sequential `PC-DEC-YYYY-NNNNNN`, all six `RuleOutcome` entries, `Read-only` lock, lifecycle status `Rejected`), never calls `CorporateCustomerIdGenerator`, logs the exact back-end message, and releases the concurrency lock on completion.
+- `ConfirmationView` now renders Active, Rejected, and pending states from the shared decision signal: Rejected shows status `Rejected`, `dd/MM/yyyy HH:mm:ss` decision timestamp, exact generic/multi rejection UI message, `Rejection policy reasons` list (every failed rule ID, name, and reason), unchanged read-only application `<dl>`, no `Corporate customer identifier` row, no `Automated onboarding decision evaluation started.` banner, and no editable controls. `onboarding-wizard` existing polling stops on any committed `decision` (`Rejected` included) without page reload.
+
+### Files Changed
+
+- Backend: `DecisionMessages.java` (new), `DecisionRecord.java`, `DecisionEvaluationService.java`, `dto/DecisionOutcomeResponse.java`, `DecisionEvaluationServiceTest.java`, `DecisionRejectionIntegrationTest.java` (new), `service/OnboardingServiceSubmissionEventTest.java` (pre-existing stale `InMemoryOnboardingSessionStore` constructor fix).
+- Frontend: `core/models/onboarding.models.ts`, `confirmation-view.ts/.html/.scss`, `confirmation-view.spec.ts`, `onboarding-wizard.spec.ts` (pre-existing mock/typing drift fixes), `app.spec.ts` (pre-existing `provideHttpClient` provider), `assistant-drawer.spec.ts` (pre-existing `HttpErrorResponse` mock fix).
+
+### Verification
+
+- `mvn -f backend/pom.xml test` -> 57 tests, 0 failures, BUILD SUCCESS.
+- `cd frontend && npx ng test --watch=false --browsers=ChromeHeadless` -> 21 SUCCESS.
+- `cd frontend && npx ng build` -> build succeeded.
 
 ## QA Results
 

@@ -15,6 +15,7 @@ public class InMemorySubmittedApplicationStore {
 
     private final Map<String, SubmittedApplicationState> byReference = new HashMap<>();
     private final Map<String, String> referenceBySessionId = new HashMap<>();
+    private final Map<String, FailureNotice> failureNotices = new HashMap<>();
 
     public synchronized void commit(SubmittedSnapshot snapshot) {
         Objects.requireNonNull(snapshot, "snapshot");
@@ -59,7 +60,23 @@ public class InMemorySubmittedApplicationStore {
         SubmittedApplicationState updated = new SubmittedApplicationState(
                 current.snapshot(), decisionRecord.decisionOutcome(), decisionRecord);
         byReference.put(applicationReference, updated);
+        failureNotices.remove(applicationReference);
         return updated;
+    }
+
+    public synchronized void recordFailureNotice(String applicationReference, String uiMessage, String backendMessage) {
+        failureNotices.put(applicationReference, new FailureNotice(uiMessage, backendMessage));
+    }
+
+    public synchronized Optional<FailureNotice> failureNotice(String applicationReference) {
+        return Optional.ofNullable(failureNotices.get(applicationReference));
+    }
+
+    public synchronized void clearFailureNotice(String applicationReference) {
+        failureNotices.remove(applicationReference);
+    }
+
+    public record FailureNotice(String uiMessage, String backendMessage) {
     }
 
     public synchronized int count() {

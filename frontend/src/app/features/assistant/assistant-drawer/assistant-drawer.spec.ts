@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
@@ -160,16 +161,24 @@ describe('AssistantDrawer', () => {
     const component = fixture.componentInstance;
     const service = TestBed.inject(OnboardingService);
     spyOn(service, 'updateAssistantConsent').and.returnValues(
-      throwError(() => ({
-        error: { message: 'In-assistant privacy notice acknowledgement missing.' },
-      })),
-      throwError(() => ({
-        error: { message: 'Automated document extraction consent missing.' },
-      })),
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            error: { message: 'In-assistant privacy notice acknowledgement missing.' },
+            status: 400,
+          }),
+      ),
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            error: { message: 'Automated document extraction consent missing.' },
+            status: 400,
+          }),
+      ),
     );
 
     component.initiateUpload();
-    component.privacyAcknowledged.set(false);
+    component.privacyAcknowledged.set(true);
     component.extractionConsent.set(true);
     component.confirmConsent();
     expect(component.consentPromptOpen()).toBe(true);
@@ -177,7 +186,6 @@ describe('AssistantDrawer', () => {
       'Acknowledge the privacy notice before enabling automated document extraction.',
     );
 
-    component.privacyAcknowledged.set(true);
     component.confirmConsent();
     expect(component.consentPromptOpen()).toBe(true);
     expect(component.error()).toBe(

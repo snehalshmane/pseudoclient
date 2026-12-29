@@ -40,6 +40,16 @@ describe('OnboardingWizard decision polling', () => {
     documents: {},
     applicationReference: confirmation.applicationReference,
     submittedAt: confirmation.submittedTimestamp,
+    assistantInterfaceState: 'Closed',
+    assistantPrivacyAcknowledged: false,
+    assistantExtractionConsent: false,
+    conversationHistory: [],
+    assistantDocuments: {},
+    assistantUploads: [],
+    extractionProgressStatus: '',
+    pendingOverwriteRequests: [],
+    skippedFields: [],
+    assistantFilledFields: [],
   };
 
   const referenceData: ReferenceData = {
@@ -90,6 +100,7 @@ describe('OnboardingWizard decision polling', () => {
       sessionId: sessionIdState.asReadonly(),
       decision: decisionState.asReadonly(),
       createSession: createSessionSpy,
+      updateSession: jasmine.createSpy('updateSession'),
       getSession: jasmine.createSpy('getSession').and.returnValue(of(session)),
       getDecision: getDecisionSpy,
       discardSession: jasmine.createSpy('discardSession').and.returnValue(of(undefined)),
@@ -167,6 +178,75 @@ describe('OnboardingWizard decision polling', () => {
     fixture.destroy();
   }));
 
+  it('transitions from pending Submitted to Rejected in place, hides started banner and stops polling without customer ID', fakeAsync(() => {
+    const responses = new Subject<DecisionOutcomeResponse>();
+    const rejectedDecision: DecisionOutcomeResponse = {
+      applicationReference: confirmation.applicationReference,
+      applicationStatus: 'Rejected',
+      evaluationState: 'Completed',
+      corporateCustomerIdentifier: null,
+      decisionTimestamp: '29/12/2026 15:14:22',
+      decision: {
+        decisionRecordIdentifier: 'PC-DEC-2026-000149',
+        applicationReference: confirmation.applicationReference,
+        decisionOutcome: 'Rejected',
+        decisionMode: 'Fully automated',
+        corporateCustomerIdentifier: null,
+        decisionTimestamp: '29/12/2026 15:14:22',
+        evaluationDurationSeconds: '0.08',
+        ruleOutcomes: ['POL-01', 'POL-02', 'POL-03', 'POL-04', 'POL-05', 'POL-06'].map((id) => ({
+          ruleIdentifier: id,
+          ruleName: `${id} rule`,
+          policyThresholdOrReferenceList: 'Reference',
+          ruleResult: id === 'POL-02' ? 'Fail' : 'Pass',
+          failureReason: id === 'POL-02'
+            ? 'Beneficial owner PEP declaration must be No: Henrik Lindholm (PEP declaration: Yes).'
+            : null,
+        })),
+        recordLockStatus: 'Read-only',
+      },
+    };
+
+    const { fixture, wizard, getDecisionSpy, createSessionSpy } = setup(() => responses.asObservable());
+    fixture.detectChanges();
+    wizard.onConfirmed(confirmation);
+    tick(0);
+    responses.next(pendingDecision);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const summaryBefore = Array.from(host.querySelectorAll('.pc-summary-list dd')).map(
+      (n) => n.textContent?.trim(),
+    );
+    expect(host.textContent).toContain('Automated onboarding decision evaluation started.');
+
+    tick(1000);
+    responses.next(rejectedDecision);
+    fixture.detectChanges();
+
+    const text = host.textContent ?? '';
+    expect(text).toContain('Rejected');
+    expect(text).toContain('29/12/2026 15:14:22');
+    expect(text).toContain('POL-02');
+    expect(text).toContain('Beneficial owner PEP declaration must be No: Henrik Lindholm (PEP declaration: Yes).');
+    expect(text).toContain(
+      'Your corporate client onboarding application has been rejected because it did not meet bank onboarding policy rules.',
+    );
+    expect(text).not.toContain('Automated onboarding decision evaluation started.');
+    expect(text).not.toContain('PC-CUST');
+    expect(text).not.toContain('Corporate customer identifier');
+    expect(Array.from(host.querySelectorAll('.pc-summary-list dd')).map((n) => n.textContent?.trim())).toEqual(
+      summaryBefore,
+    );
+    expect(host.querySelectorAll('input, select, textarea').length).toBe(0);
+
+    tick(10000);
+    expect(getDecisionSpy.calls.count()).toBe(2);
+    expect(createSessionSpy.calls.count()).toBe(1);
+    expect(wizard.decision()?.applicationStatus).toBe('Rejected');
+    fixture.destroy();
+  }));
+
   it('continues polling after transient decision fetch errors until Active arrives', fakeAsync(() => {
     let attempts = 0;
     const { fixture, wizard, getDecisionSpy } = setup(() => {
@@ -212,6 +292,32 @@ describe('OnboardingWizard decision polling', () => {
     fixture.destroy();
     tick(3000);
     expect(getDecisionSpy.calls.count()).toBe(2);
+  }));
+
+  it('stops polling after a terminal evaluation failure', fakeAsync(() => {
+    const responses = new Subject<DecisionOutcomeResponse>();
+    const { fixture, wizard, getDecisionSpy } = setup(() => responses.asObservable());
+
+    fixture.detectChanges();
+    wizard.onConfirmed(confirmation);
+    tick(0);
+    expect(getDecisionSpy.calls.count()).toBe(1);
+
+    responses.next({
+      applicationReference: confirmation.applicationReference,
+      applicationStatus: 'Submitted for compliance review',
+      evaluationState: 'Failed',
+      corporateCustomerIdentifier: null,
+      decisionTimestamp: null,
+      decision: null,
+      uiMessage:
+        'Automated onboarding decision evaluation exceeded the 5-minute time limit. Application remains Submitted for compliance review.',
+    });
+    tick(3000);
+
+    expect(getDecisionSpy.calls.count()).toBe(1);
+    expect(wizard.decision()?.evaluationState).toBe('Failed');
+    fixture.destroy();
   }));
 
   it('stops polling on sign out', fakeAsync(() => {
