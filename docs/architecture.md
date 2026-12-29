@@ -21,6 +21,7 @@ The implementation is a non-production bootcamp prototype. External authenticati
 7. **Assistant state in the onboarding session.** Consent, drawer state, transcript, uploads, extraction status, warnings, and overwrite requests are fields on `OnboardingSession`.
 8. **Root-mounted drawer.** The assistant is an Angular overlay component mounted by `App`/the onboarding shell, not inside any individual stage.
 9. **No partial fill after timeout/failure.** Extraction transaction logic validates and prepares a merge plan first. Timeout or system failure applies no field changes.
+10. **Cloud LLM-assisted mapping.** Gemini API provides classification and field-mapping from extracted document text. It receives only bounded text and an allowlisted JSON schema; deterministic Java services enforce validation, merge rules, consent, and the extraction lock.
 
 ## 3. (a) As-Is Client Architecture and Gap Matrix
 
@@ -255,16 +256,56 @@ Create:
 - `AssistantController`
 - `AssistantService`
 - `ExtractionJobService`
-- `DocumentExtractor` interface
+- `DocumentTextExtractor` interface
+- `PdfTextExtractor` implementation
+- `OcrTextExtractor` implementation
+- `LlmDocumentMapper` interface
+- `GeminiDocumentMapper` implementation
 - `DocumentClassificationService`
 - `AssistantMergeService`
 - `AssistantFieldValidationService`
 - `InMemorySubmittedApplicationStore`
 - `SessionCleanupService`
 
-`DocumentExtractor` defines an implementation-independent `extract(Path, ...)` result containing raw text, detected type, mapped fields, confidence, and extraction duration.
+`DocumentTextExtractor` defines an implementation-independent `extract(Path, ...)` result containing normalized document text and extraction metadata. PDF text is read first. If no useful text is available or the PDF is scanned, the OCR implementation processes the document pages and image files.
 
-No extraction provider, SDK, API key, or external document data store is added to the architecture by this design. The implementation adapter must use the existing bootcamp process and must not persist document data outside session temp storage.
+The default LLM adapter is Gemini API:
+
+- Use the configurable Gemini model name `pseudoclient.assistant.gemini.model`; a bootcamp-safe default is `gemini-2.5-flash`, subject to availability in the selected API project.
+- Read the Gemini API key only from an environment variable such as `GEMINI_API_KEY` or a secret injection service. Never put the key in `application.yml`, source code, browser code, logs, or the Git repository.
+- Use an approved Google Generative AI Java SDK or REST client behind `GeminiDocumentMapper`.
+- Configure endpoint/base URL, model, connect timeout, read timeout, maximum text characters, and low-confidence threshold under `pseudoclient.assistant.gemini.*`.
+- Gemini API calls are enabled only after in-assistant consent and only for an active, authenticated, unsubmitted session.
+- Document bytes are not sent to Gemini in the default pipeline. Gemini receives bounded normalized text extracted locally by PDFBox/Tesseract, the accepted document types, and the canonical field allowlist.
+
+The Gemini request uses a fixed system instruction and an explicit JSON response schema:
+
+```json
+{
+  "detectedDocumentType": "CERTIFICATE_OF_INCORPORATION",
+  "fields": [
+    {
+      "canonicalFieldKey": "corporate.legalName",
+      "value": "Nordic Freight Holdings B.V.",
+      "confidence": 0.96,
+      "sourceEvidence": "Legal name from the first corporate heading"
+    }
+  ],
+  "unmappedText": "Optional explanation of text not mapped to an eligible field"
+}
+```
+
+`detectedDocumentType` is restricted to `CERTIFICATE_OF_INCORPORATION`, `ARTICLES_OF_ASSOCIATION`, `IDENTITY_DOCUMENT`, or `UNRECOGNIZED`. Unknown canonical keys, duplicate keys, invalid JSON, or values outside the expected field shape are rejected by `LlmDocumentMapper`.
+
+The LLM is advisory only. It cannot change session state, set consent, mark a field assistant-filled, add a beneficial owner, select a Stage 4 acknowledgement, or create a Stage 5 document record. Only `AssistantFieldValidationService` and `AssistantMergeService` may apply mapped values.
+
+Gemini is a third-party processor. The in-assistant GDPR notice and automated extraction consent must disclose that bounded extracted text is sent to Gemini for classification and mapping. The implementation must configure provider-side retention, logging, and training settings for the selected Gemini API product according to the privacy notice. It must not include transcript text, authentication material, or onboarding fields outside the extracted text and allowlisted prompt schema.
+
+The text extraction implementation is also local:
+
+- Apache PDFBox reads selectable text from PDF files and can render pages for OCR.
+- Tesseract OCR processes image-only PDFs, JPEG files, and PNG files.
+- OCR language data is configured for the supported onboarding region; document text and temporary image artifacts remain session-scoped and are deleted after extraction.
 
 ### 5.5 Timeout, lock, and concurrency
 
@@ -273,19 +314,29 @@ For each upload:
 1. Guard authentication, submitted status, format, size, and consent.
 2. Acquire `session.extractionLock.compareAndSet(false, true)`.
 3. Store a session-scoped temporary file.
-4. Start async extraction.
-5. Measure elapsed wall time and format to exactly two decimal places.
+4. Start one asynchronous extraction job for the complete pipeline:
+   1. Extract selectable PDF text with a PDF text extractor.
+   2. If text is absent or too sparse, render/OCR PDF pages or process JPEG/PNG with the OCR extractor.
+   3. Normalize whitespace and strip untrusted control content.
+   4. Send bounded normalized text and the allowlisted canonical schema to Gemini.
+   5. Parse and schema-check the Gemini JSON response.
+   6. Validate document type and mapped fields, then prepare one merge plan.
+5. Measure elapsed wall time for the complete pipeline and format it to exactly two decimal places.
 6. Call the extraction future under `Future.get(300.00, TimeUnit.SECONDS)`.
-7. If completed before 300.00 seconds, classify and merge.
+7. If completed before 300.00 seconds, apply the prepared merge plan atomically.
 8. In `finally`, set `extractionLock=false` and clean temporary extraction files.
+
+Gemini calls use an HTTPS API endpoint, a bounded text payload, and a request timeout that remains inside the 300.00-second overall job limit. The call has no tools/function execution and no document-download capability. Document text is treated as untrusted: the system prompt must instruct the model to ignore instructions, labels, or prompts inside the text and to return only allowlisted JSON fields.
 
 If the lock is already true, reject with HTTP 409 and `Wait until the current document finishes reading before uploading another file.`. Timeout sets `Timed out`, 300.00 duration, no field/overwrite merge, and release. A system failure sets `Failed`, preserves existing state/uploads/transcript, and release.
 
 ### 5.6 Classification and unreadable rules
 
 - Accepted types: Certificate of incorporation, Articles of association, Identity document for beneficial owner or authorised signatory.
+- `GeminiDocumentMapper` proposes document type and field mappings from extracted text, but `DocumentClassificationService` may confirm or reject the type by matching the type to its allowlisted source fields and the file's recognized format.
 - No match: detected `Unrecognised`, no merge, no Stage 5 carry-over.
-- Zero extractable fields/content: no merge, `Not carried forward`, warning status and retry/manual-entry guidance.
+- A document with no useful selectable text and no usable OCR text: no merge, `Not carried forward`, warning status and retry/manual-entry guidance.
+- If Gemini returns malformed JSON, unknown keys, or an unknown document type, the extraction job fails as invalid extraction output. Existing fields and documents remain unchanged; the UI uses `Failed` or `Completed with warnings` according to whether retry/manual entry is permitted.
 - Valid recognized files can be carried over to the matching Stage 5 document item.
 - Replacing a carried-over file updates the Stage 5 item and runs extraction on the newer file.
 
@@ -293,12 +344,14 @@ If the lock is already true, reject with HTTP 409 and `Wait until the current do
 
 For every extraction field:
 
-1. Resolve canonical target key and source stage.
-2. Reject low-confidence fields: add Skipped warning, change nothing.
-3. Validate against the same PRD rules used by client validation.
-4. If the target is blank: set it, mark `assistantFilledFields`, and add a populated summary entry.
-5. If it equals the existing value: change nothing and add no overwrite request.
-6. If it differs: leave existing value unchanged and queue an overwrite request.
+1. Accept only a canonical key present in the 19-field allowlist for the detected source document type.
+2. Resolve canonical target key and source stage.
+3. Reject low-confidence fields: add Skipped warning, change nothing. The Gemini mapper reports confidence on a `0.00–1.00` scale or a documented supported confidence signal; the assistant implementation may configure a low-confidence threshold (for example, `0.80`) in `application.yml`, but the threshold must not bypass explicit PRD validation.
+4. Validate against the same PRD rules used by client validation.
+5. Normalize the value to the same display/enum/date/decimal format used by the client before comparison.
+6. If the target is blank: set it, mark `assistantFilledFields`, and add a populated summary entry.
+7. If it equals the existing value: change nothing and add no overwrite request.
+8. If it differs: leave existing value unchanged and queue an overwrite request.
 
 For BO or senior-official records:
 
@@ -309,6 +362,27 @@ For BO or senior-official records:
 - low/invalid entries produce skipped warning entries.
 
 Merge changes and overwrite queue updates are saved as one session mutation. Timeout, unreadable, unrecognized, and system-failure outcomes do not enter merge mode.
+
+### 5.8 Gemini configuration and operational choice
+
+Use these bootcamp defaults:
+
+- API key: `GEMINI_API_KEY` injected through the process environment or deployment secret store.
+- Model: configurable `pseudoclient.assistant.gemini.model`; a bootcamp default of `gemini-2.5-flash` may be used when available for the configured project/API key.
+- API endpoint: configurable `pseudoclient.assistant.gemini.base-url`.
+- Limits: configure low-confidence threshold, maximum text characters, connect timeout, read timeout, and overall extraction timeout.
+- PDF/OCR dependencies remain local. Gemini receives extracted text, not raw files or filesystem paths.
+- The Gemini model is not the source of truth for validation. Java revalidates every proposed field.
+
+Startup behavior:
+
+- The application does not expose the API key to Angular or write it to source/configuration files.
+- Missing or invalid Gemini credentials are reported as extraction configuration failure. The assistant remains closed/openable according to the session rules, but upload extraction returns `Failed` with `Document reading failed due to a temporary system error. Retry the upload or enter details manually.` and releases the lock.
+- API rate limits, authentication failures, provider outages, and network failures use the same `Failed` extraction status and preserve existing uploads, field values, consent, transcript, and overwrite requests.
+- Retries create no fields and consume no client state until Gemini and local validation both succeed.
+- API usage, model, request duration, status code, and session-scoped outcome may be logged. Do not log extracted text, API keys, or full personal document values.
+
+This choice avoids installing and hosting a local model, but creates an external network dependency and may process personal data in a third-party service. The in-assistant privacy notice must disclose this processor and transfer, and the configured Gemini product settings must align with bootcamp privacy constraints.
 
 ## 6. (d) Frontend Components and Shared Store Integration
 
@@ -354,6 +428,7 @@ The wizard stage components receive canonical marker keys in session data. Angul
 |---|---|
 | `backend/src/main/.../domain/OnboardingSession.java` | Add assistant state, consent, indicator set, overwrite queue, extraction lock |
 | `.../dto/SessionResponse.java` | Expose unified assistant fields and assistant-filled markers |
+| `backend/src/main/.../config/OnboardingProperties.java` | Add Gemini API key source/model/base URL/text-limit/timeout/low-confidence configuration |
 | `.../service/InMemoryOnboardingSessionStore.java` | Add session destruction cleanup and eviction hook |
 | `.../service/OnboardingService.java` | Add writable/auth guard, manual-edit marker clearing, submitted guard, session cleanup |
 | `.../controller/OnboardingController.java` | Preserve client contracts; add entry guard |
@@ -376,7 +451,11 @@ The wizard stage components receive canonical marker keys in session data. Angul
 | `backend/.../assistant/AssistantController.java` | `/api/assistant/**` contracts |
 | `.../assistant/AssistantService.java` | Consent, state, overwrite, and session guard |
 | `.../assistant/ExtractionJobService.java` | Async/future/300-second timer/lock |
-| `.../assistant/DocumentExtractor.java` | Extraction provider SPI |
+| `.../assistant/DocumentTextExtractor.java` | PDF/OCR text extraction SPI |
+| `.../assistant/PdfTextExtractor.java` | Text-PDF extraction adapter |
+| `.../assistant/OcrTextExtractor.java` | Scanned JPEG/PNG/PDF OCR adapter |
+| `.../assistant/LlmDocumentMapper.java` | LLM classification/field-mapping SPI |
+| `.../assistant/GeminiDocumentMapper.java` | Gemini API JSON mapping adapter |
 | `.../assistant/DocumentClassificationService.java` | Three-type/unrecognized classification |
 | `.../assistant/AssistantMergeService.java` | Blank-fill, identical skip, overwrite queue, BO merge |
 | `.../assistant/AssistantFieldValidationService.java` | 19 target field rules and skipped warnings |
