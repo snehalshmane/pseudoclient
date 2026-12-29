@@ -19,7 +19,7 @@ risk: high
 
 ## Story Goal
 
-Deliver the assistant upload journey from session/consent/read-only guards through file verification, local PDF/OCR text extraction, bounded Gemini mapping, and schema validation, with one extraction per session, a hard 300.00-second timeout for the complete pipeline, exact duration formatting, and safe cleanup on every outcome.
+Deliver the assistant upload journey from session/consent/read-only guards through file verification, local PDF/OCR text extraction, backend document-type identification, bounded Gemini mapping, and schema validation, with one extraction per session, a hard 300.00-second timeout for the complete pipeline, exact duration formatting, and safe cleanup on every outcome. The user uploads a file only and never selects its document type.
 
 ## Mapped AC IDs and Section 3 field references
 
@@ -42,10 +42,12 @@ Deliver the assistant upload journey from session/consent/read-only guards throu
 ## Backend Tasks
 
 - Add the assistant upload and poll endpoints using the existing `sessionId`; require an active session, both assistant consent flags, and a writable/unsubmitted application.
+- Accept the uploaded file without a client-selected document type. Return detected type only from the backend classification result; do not trust a document-type field supplied by the browser.
 - Apply PDF/JPEG/PNG extension/content-type validation and the 10 MB limit before storing or changing session state.
 - Add a per-session atomic extraction lock; return HTTP 409 on a concurrent request without disturbing the current extraction.
 - Add `DocumentTextExtractor`, `PdfTextExtractor` (Apache PDFBox), and `OcrTextExtractor` (Tesseract) to extract normalized text locally; OCR image-only PDFs and JPEG/PNG files, and keep temporary text/image artifacts session-scoped.
 - Add `LlmDocumentMapper` and `GeminiDocumentMapper`; call Gemini only after consent for an active authenticated unsubmitted session. Send bounded normalized text, the accepted document types, and canonical field allowlist over HTTPS; never send raw bytes or filesystem paths.
+- Run backend document-type identification as part of the extraction job; validate the mapper's proposed type against the supported file and source-field allowlist as detailed in Story 05.
 - Configure `pseudoclient.assistant.gemini.model`, base URL, maximum text characters, connect/read timeouts, and low-confidence threshold. Read `GEMINI_API_KEY` from environment/secret injection only; never put the key in `application.yml`, source, browser code, logs, or Git.
 - Use a fixed instruction to ignore instructions embedded in document text and return only the explicit JSON schema: `detectedDocumentType` plus `fields` containing `canonicalFieldKey`, `value`, `confidence`, and `sourceEvidence`; permit only the four architecture-defined type values and optional `unmappedText`. Disable tools/function execution and document-download capability.
 - Run the complete local extraction, Gemini request, response parsing, and validation-preparation pipeline asynchronously and enforce `Future.get(300.00, TimeUnit.SECONDS)` for the whole job.
@@ -58,6 +60,7 @@ Deliver the assistant upload journey from session/consent/read-only guards throu
 ## Frontend Tasks
 
 - Add assistant upload and extraction-status controls connected to the shared session store.
+- Let the user select/upload only a file; do not present a document-type dropdown, radio group, or other type-selection control. Render the backend-detected document type as read-only result data.
 - Poll the upload result endpoint and apply each unified session response without reloading the wizard.
 - Display the exact format, size, timeout, concurrent-upload, read-only, and system-failure messages above; preserve the active stage and form state.
 - Disable another upload while this session's extraction is running but still render the server's 409 response if requests race.
@@ -70,6 +73,7 @@ Deliver the assistant upload journey from session/consent/read-only guards throu
 - [ ] **E03-REQ-03 / AC-29:** extraction exceeding 300.00 seconds leaves fields unchanged, reports `Timed out` and `300.00`, releases the lock, and permits retry.
 - [ ] **E03-REQ-03 / AC-32:** system failure leaves fields, verified uploads, and transcript unchanged, reports `Failed`, releases the lock, and permits retry.
 - [ ] Successful extraction reports `Reading document` then a terminal status and duration formatted to two decimal places, never above `300.00`.
+- [ ] **Assistant AC-04:** the browser sends the file without a selected document type; the backend identifies the type automatically and returns it for read-only display. The client cannot choose or override the classification.
 - [ ] **Assistant Sections 3.1 and 3.3:** verify exact statuses `Idle`, `Consent required`, `Reading document`, `Completed`, `Completed with warnings`, `Timed out`, and `Failed`; each terminal result returns its detected type, duration to two decimal places, populated summary, skipped-field warnings, and carry-over status as applicable.
 - [ ] **Assistant AC-25–AC-26:** accept each supported PDF/JPEG/PNG file at or below 10 MB; reject files over 10 MB and unsupported formats without changing session state or the uploaded-document list.
 - [ ] **Assistant AC-29:** hold the timeout to exactly 300.00 seconds for the complete pipeline, return duration `300.00` and status `Timed out`, leave all fields and existing documents unchanged, release the session lock, and allow retry.
@@ -87,6 +91,7 @@ Deliver the assistant upload journey from session/consent/read-only guards throu
 - Add backend tests for the 10 MB inclusive boundary, each supported extension/content type, invalid file no-mutation behavior, submitted-session guard, and per-session lock isolation.
 - Add asynchronous job tests that control completion, timeout, and provider/system failure across the whole local-extraction-to-validation pipeline; assert `300.00`, lock release, cleanup, and retryability.
 - Add frontend upload/polling tests for exact format, size, timeout, conflict, read-only, and failure messages, including preservation of the active wizard stage and form state.
+- Add an upload-component/API-contract test proving there is no document-type selection control or client-supplied type field and that the backend-detected type is displayed read-only.
 
 ## Dev Agent Record
 

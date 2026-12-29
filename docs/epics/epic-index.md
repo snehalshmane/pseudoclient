@@ -114,7 +114,7 @@ Client items described by the architecture as implemented or partial are mapped 
 | AC-01 | Open root assistant drawer without changing active stage | [Story 03](../stories/story-03-assistant-drawer-consent.md) |
 | AC-02 | Show privacy notice before first assistant upload | [Story 03](../stories/story-03-assistant-drawer-consent.md) |
 | AC-03 | Record both isolated assistant consent flags | [Story 03](../stories/story-03-assistant-drawer-consent.md) |
-| AC-04 | Verify supported upload and start extraction | [Story 04](../stories/story-04-upload-pipeline-timer-lock.md), [Story 05](../stories/story-05-classification-validation-autofill.md) |
+| AC-04 | Verify supported file, identify document type on the backend, and start extraction; user does not select type | [Story 04](../stories/story-04-upload-pipeline-timer-lock.md), [Story 05](../stories/story-05-classification-validation-autofill.md) |
 | AC-05 | Complete extraction within 300 seconds | [Story 04](../stories/story-04-upload-pipeline-timer-lock.md) |
 | AC-06 | Auto-fill blank matching fields and summarize | [Story 05](../stories/story-05-classification-validation-autofill.md) |
 | AC-07 | Carry verified upload to matching Stage 5 item | [Story 07](../stories/story-07-stage5-document-carryover.md) |

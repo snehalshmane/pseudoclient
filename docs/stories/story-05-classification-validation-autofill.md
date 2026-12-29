@@ -46,6 +46,7 @@ Turn Gemini's proposed mapping of locally extracted document text into a safe, r
 
 - Implement document classification for Certificate of incorporation, Articles of association, Identity document for beneficial owner or authorised signatory, and `Unrecognised`.
 - Treat `GeminiDocumentMapper` as an advisory proposal only. Accept only the architecture-defined JSON response shape and the four detected type enum values; reject malformed JSON, unknown/duplicate canonical keys, unsupported type values, or out-of-shape values without field or document mutation.
+- Determine and validate the document type on the backend; the upload request contains no user-selected type, and the frontend displays the detected type as read-only result data.
 - Confirm each proposed type against the supported file format and the canonical source-field allowlist for that type; the LLM proposal alone does not establish a recognized document.
 - Treat zero readable content or zero extractable fields as unreadable; set carry-over status to `Not carried forward` and do not enter merge.
 - Map all 19 Section 3.5 target fields to stable canonical field keys; never target Stage 4 banking or GDPR fields.
@@ -85,6 +86,7 @@ No Stage 4 banking, in-assistant consent, Stage 4 GDPR acknowledgement, PEP decl
 ## Frontend Tasks
 
 - Show detected document type, extraction duration, populated-field summary, skipped-field warning list, and carry-over status from the session response.
+- Do not ask the user to select or confirm a document type; display only the backend-detected type and classification outcome.
 - Patch every filled value into the appropriate Stage 1, 2, or 3 form and render its assistant-filled marker.
 - Name each skipped field and validation/confidence reason; retain valid fills when another extracted field is skipped.
 - Keep Stage 4 fields and assistant consent flags out of the extraction mapping and rendered populated summary.
@@ -95,6 +97,7 @@ No Stage 4 banking, in-assistant consent, Stage 4 GDPR acknowledgement, PEP decl
 - [ ] A repeated person field from an identity document is resolved to the applicable representative or beneficial-owner record; it is never copied to both. Ownership percentage targets a beneficial-owner record only; role or position targets a senior official only.
 - [ ] Validate an LEI only when it is exactly 20 alphanumeric characters; age must be at least 18; each ownership share must be 25.00%–100.00%; combined ownership must be at most 100.00%; no more than 10 beneficial owners may be created.
 - [ ] **E04-REQ-01 / AC-27:** an unrecognized file is `Unrecognised`, fills zero fields, and is `Not carried forward`.
+- [ ] **AC-04:** recognized type identification is produced by the backend from file/text analysis; no type-selection field is sent by the frontend or accepted as a client classification.
 - [ ] **E04-REQ-01 / AC-28:** unreadable/zero-field file does not mutate onboarding fields and is `Not carried forward`.
 - [ ] **E04-REQ-02 / AC-18–AC-19:** low-confidence and invalid fields stay unchanged with field-specific warnings while other valid fields fill.
 - [ ] **E04-REQ-02 / AC-33–AC-37:** under-18 DOB, invalid LEI, share below 25.00%, combined ownership above 100.00%, and an 11th owner are skipped with the exact messages above.
