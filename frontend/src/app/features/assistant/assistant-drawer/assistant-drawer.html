@@ -56,14 +56,6 @@
           @if (consentConfirmationSuccess()) {
             <p>Consent recorded for automated document extraction during the current session.</p>
           }
-          <label>
-            Document type
-            <select [ngModel]="documentType()" (ngModelChange)="documentType.set($event)">
-              <option value="CERTIFICATE_OF_INCORPORATION">Certificate of incorporation</option>
-              <option value="ARTICLES_OF_ASSOCIATION">Articles of association</option>
-              <option value="IDENTITY_DOCUMENT">Identity document</option>
-            </select>
-          </label>
           <input
             id="assistant-file-picker"
             type="file"

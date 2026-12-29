@@ -5,20 +5,18 @@ source: "docs/stories/story-03-assistant-drawer-consent.md"
 status: built
 interactive: true
 review: "medium"
-baseline_revision: "eab30e17824eaeaa014f7582f5ffe4c6fddd034f"
+baseline_revision: "55971a4548d42e5d408a3c38df6ee8d8c455577b"
 ---
 
 ## Verification & AC Proof
 
 | ID | Implementation | Executed Test / Command | Observed Result |
 |---|---|---|---|
-| AC-02 | `assistant-drawer.ts` and `assistant-drawer.html` keep the consent prompt closed until Upload document is clicked and never open the picker in that transition. | Angular component spec and `cd frontend && npm run build` | Component test source added; production build passed. Browser execution NOT VERIFIED because Chrome is unavailable. |
-| AC-03 / AC-22 / AC-23 | Consent confirmation remains disabled until both independent flags are selected; API failures map to exact UI messages in `assistant-drawer.ts`. | Backend integration suite and live `POST /api/onboarding/sessions` plus `PUT /api/assistant/sessions/{id}/consent` | Maven suite passed; live AC-22 returned HTTP 400 with the exact backend message. |
-| AC-08 | The consented drawer opens the file picker directly through `initiateUpload()`. | Angular component spec and production build | Component test source added; build passed. Browser execution NOT VERIFIED. |
-| AC-09 / AC-10 / AC-11 | Existing server-backed `assistantInterfaceState` transitions retain session state. | Backend integration suite | Maven suite passed. |
-| E02-REQ-02 | `AssistantService.uploadDocument` rejects missing privacy or extraction consent before file storage. | `mvn -q test` | Passed. |
-| E02-REQ-03 / AC-24 | Stage 4 retains separate GDPR fields and its existing backend validator remains authoritative. | Existing backend integration suite | Maven suite passed. |
+| AC-02 / AC-03 / AC-22 / AC-23 | Two independent consent flags; exact consent UI mappings; no third derived consent flag. | `mvn -q test`; live consent and upload API calls | Backend and build passed; missing privacy returned HTTP 400; valid consent returned HTTP 200. |
+| AC-08 | Frontend upload service sends only the file; no document-type control or parameter exists. | `cd frontend && npm run build`; live multipart upload | Frontend build passed; file-only assistant upload returned HTTP 200 after consent. |
+| AC-09 / AC-10 / AC-11 | Assistant upload metadata is persisted in `assistantUploads` and returned by the unified session response. | `mvn -q test` | Backend integration suite passed with persisted upload metadata assertions. |
+| E02-REQ-02 | Upload guards check both independent flags before storage. | `mvn -q test`; live API test | Missing privacy blocked before storage; valid consent enabled file-only upload. |
 
 ## Review
 
-Executed medium-depth review with the code-review agent. Verdict: one confirmed defect found and fixed: consent API failures now map to the exact AC-22/AC-23 UI messages instead of backend messages. Rejected findings: none. Remaining coverage gap: Angular Karma component execution was NOT VERIFIED because the configured Chrome binary is unavailable.
+Executed medium-depth final review with the code-review agent. Verdict: no significant issues found after fixing the verified upload-retention finding. The final pass confirmed no third consent flag, no document-type control or client-selected type, exact consent flow, and persisted upload metadata. Angular Karma browser execution remains NOT VERIFIED because Chrome is unavailable.

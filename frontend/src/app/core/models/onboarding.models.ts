@@ -113,9 +113,9 @@ export interface OnboardingSession {
   assistantInterfaceState: 'Open' | 'Minimised' | 'Closed';
   assistantPrivacyAcknowledged: boolean;
   assistantExtractionConsent: boolean;
-  assistantConsentGranted: boolean;
   conversationHistory: string[];
   assistantDocuments: Partial<Record<DocumentType, UploadedDocument>>;
+  assistantUploads: UploadedDocument[];
   extractionProgressStatus: string;
   pendingOverwriteRequests: string[];
   skippedFields: string[];

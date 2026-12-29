@@ -288,7 +288,6 @@ class OnboardingFlowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"privacyNoticeAcknowledged\":true,\"automatedExtractionConsent\":true}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.assistantConsentGranted").value(true))
                 .andExpect(jsonPath("$.assistantPrivacyAcknowledged").value(true))
                 .andExpect(jsonPath("$.assistantExtractionConsent").value(true))
                 .andExpect(jsonPath("$.bankingProfile").doesNotExist());
@@ -319,8 +318,7 @@ class OnboardingFlowIntegrationTest {
                 "file", "certificate.pdf", "application/pdf", "%PDF-1.4".getBytes());
 
         mockMvc.perform(multipart("/api/assistant/sessions/{id}/uploads", sessionId)
-                        .file(certificate)
-                        .param("documentType", "CERTIFICATE_OF_INCORPORATION"))
+                        .file(certificate))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message")
                         .value("In-assistant privacy notice acknowledgement missing."));
@@ -331,17 +329,14 @@ class OnboardingFlowIntegrationTest {
                 .andExpect(status().isOk());
 
         mockMvc.perform(multipart("/api/assistant/sessions/{id}/uploads", sessionId)
-                        .file(certificate)
-                        .param("documentType", "CERTIFICATE_OF_INCORPORATION"))
+                        .file(certificate))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.assistantDocuments.CERTIFICATE_OF_INCORPORATION.originalFileName")
-                        .value("certificate.pdf"))
-                .andExpect(jsonPath("$.documents.CERTIFICATE_OF_INCORPORATION.originalFileName")
-                        .value("certificate.pdf"))
-                .andExpect(jsonPath("$.assistantDocuments.CERTIFICATE_OF_INCORPORATION.detectedDocumentType")
-                        .value("Certificate of incorporation"))
-                .andExpect(jsonPath("$.assistantDocuments.CERTIFICATE_OF_INCORPORATION.stageFiveCarryOverStatus")
-                        .value("Carried forward to stage five"));
+                .andExpect(jsonPath("$.extractionProgressStatus").value("Completed"))
+                .andExpect(jsonPath("$.conversationHistory[0]")
+                        .value("Document received. Reading document details now."))
+                .andExpect(jsonPath("$.assistantUploads[0].originalFileName").value("certificate.pdf"))
+                .andExpect(jsonPath("$.assistantUploads[0].detectedDocumentType")
+                        .value("Pending identification"));
 
         mockMvc.perform(get("/api/assistant/sessions/{id}/state", "unknown-session"))
                 .andExpect(status().isNotFound())

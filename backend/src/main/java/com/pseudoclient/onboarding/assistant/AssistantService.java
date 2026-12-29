@@ -1,6 +1,5 @@
 package com.pseudoclient.onboarding.assistant;
 
-import com.pseudoclient.onboarding.domain.DocumentType;
 import com.pseudoclient.onboarding.domain.OnboardingSession;
 import com.pseudoclient.onboarding.domain.UploadedDocument;
 import com.pseudoclient.onboarding.dto.AssistantConsentRequest;
@@ -57,20 +56,18 @@ public class AssistantService {
         }
         session.setAssistantPrivacyAcknowledged(true);
         session.setAssistantExtractionConsent(true);
-        session.setAssistantConsentGranted(true);
         session.setExtractionProgressStatus("Idle");
         session.touch();
         return SessionResponse.from(session);
     }
 
-    public SessionResponse uploadDocument(String sessionId, DocumentType documentType, MultipartFile file) {
+    public SessionResponse uploadDocument(String sessionId, MultipartFile file) {
         OnboardingSession session = requireActiveSession(sessionId);
         if (!session.isAssistantPrivacyAcknowledged()) {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
                     "In-assistant privacy notice acknowledgement missing.");
         }
-        if (!session.isAssistantConsentGranted()
-                || !session.isAssistantExtractionConsent()) {
+        if (!session.isAssistantExtractionConsent()) {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
                     "Automated document extraction consent missing.");
         }
@@ -82,23 +79,17 @@ public class AssistantService {
         session.getExtractionLock().set(true);
         try {
             session.setExtractionProgressStatus("Reading document");
-            StoredFile stored = fileStorageService.store(sessionId, documentType, file);
-            UploadedDocument previous = session.getAssistantDocuments().get(documentType);
-            if (previous != null) {
-                fileStorageService.delete(sessionId, previous.getStoredFileName());
-            }
-            UploadedDocument document = new UploadedDocument();
-            document.setType(documentType);
-            document.setOriginalFileName(stored.originalFileName());
-            document.setStoredFileName(stored.storedFileName());
-            document.setContentType(stored.contentType());
-            document.setSizeBytes(stored.sizeBytes());
-            document.setUploadedAt(Instant.now());
-            document.setVerified(true);
-            document.setDetectedDocumentType(detectedDocumentTypeLabel(documentType));
-            document.setStageFiveCarryOverStatus("Carried forward to stage five");
-            session.getAssistantDocuments().put(documentType, document);
-            session.getDocuments().put(documentType, document);
+            StoredFile stored = fileStorageService.store(sessionId, file);
+            UploadedDocument upload = new UploadedDocument();
+            upload.setOriginalFileName(stored.originalFileName());
+            upload.setStoredFileName(stored.storedFileName());
+            upload.setContentType(stored.contentType());
+            upload.setSizeBytes(stored.sizeBytes());
+            upload.setUploadedAt(Instant.now());
+            upload.setVerified(true);
+            upload.setDetectedDocumentType("Pending identification");
+            upload.setStageFiveCarryOverStatus("Not carried forward");
+            session.getAssistantUploads().add(upload);
             session.setExtractionProgressStatus("Completed");
             session.getConversationHistory().add("Document received. Reading document details now.");
             session.touch();
@@ -106,14 +97,6 @@ public class AssistantService {
         } finally {
             session.getExtractionLock().set(false);
         }
-    }
-
-    private String detectedDocumentTypeLabel(DocumentType documentType) {
-        return switch (documentType) {
-            case CERTIFICATE_OF_INCORPORATION -> "Certificate of incorporation";
-            case ARTICLES_OF_ASSOCIATION -> "Articles of association";
-            case IDENTITY_DOCUMENT -> "Identity document for beneficial owner or authorised signatory";
-        };
     }
 
     private OnboardingSession requireActiveSession(String sessionId) {

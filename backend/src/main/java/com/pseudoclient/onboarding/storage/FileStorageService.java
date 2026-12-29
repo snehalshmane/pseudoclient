@@ -53,6 +53,14 @@ public class FileStorageService {
     }
 
     public StoredFile store(String sessionId, DocumentType documentType, MultipartFile file) {
+        return store(sessionId, documentType.name().toLowerCase(Locale.ROOT), file);
+    }
+
+    public StoredFile store(String sessionId, MultipartFile file) {
+        return store(sessionId, "assistant", file);
+    }
+
+    private StoredFile store(String sessionId, String filePrefix, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new OnboardingException(HttpStatus.BAD_REQUEST, "Select a non-empty file to upload.");
         }
@@ -66,7 +74,7 @@ public class FileStorageService {
             throw new OnboardingException(HttpStatus.BAD_REQUEST, "Upload files in PDF, JPEG, or PNG format only.");
         }
 
-        String storedFileName = documentType.name().toLowerCase(Locale.ROOT) + "-" + UUID.randomUUID() + "." + extension;
+        String storedFileName = filePrefix + "-" + UUID.randomUUID() + "." + extension;
         Path sessionDirectory = sessionDirectory(sessionId);
         Path target = sessionDirectory.resolve(storedFileName).normalize();
         if (!target.startsWith(sessionDirectory)) {

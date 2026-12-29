@@ -34,9 +34,9 @@ public class OnboardingSession {
     private String assistantInterfaceState = "Closed";
     private boolean assistantPrivacyAcknowledged;
     private boolean assistantExtractionConsent;
-    private boolean assistantConsentGranted;
     private final List<String> conversationHistory = new ArrayList<>();
     private final Map<DocumentType, UploadedDocument> assistantDocuments = new EnumMap<>(DocumentType.class);
+    private final List<UploadedDocument> assistantUploads = new ArrayList<>();
     private String extractionProgressStatus = "Consent required";
     private final List<String> pendingOverwriteRequests = new ArrayList<>();
     private final List<String> skippedFields = new ArrayList<>();
@@ -98,10 +98,9 @@ public class OnboardingSession {
     public void setAssistantPrivacyAcknowledged(boolean assistantPrivacyAcknowledged) { this.assistantPrivacyAcknowledged = assistantPrivacyAcknowledged; }
     public boolean isAssistantExtractionConsent() { return assistantExtractionConsent; }
     public void setAssistantExtractionConsent(boolean assistantExtractionConsent) { this.assistantExtractionConsent = assistantExtractionConsent; }
-    public boolean isAssistantConsentGranted() { return assistantConsentGranted; }
-    public void setAssistantConsentGranted(boolean assistantConsentGranted) { this.assistantConsentGranted = assistantConsentGranted; }
     public List<String> getConversationHistory() { return conversationHistory; }
     public Map<DocumentType, UploadedDocument> getAssistantDocuments() { return assistantDocuments; }
+    public List<UploadedDocument> getAssistantUploads() { return assistantUploads; }
     public String getExtractionProgressStatus() { return extractionProgressStatus; }
     public void setExtractionProgressStatus(String extractionProgressStatus) { this.extractionProgressStatus = extractionProgressStatus; }
     public List<String> getPendingOverwriteRequests() { return pendingOverwriteRequests; }

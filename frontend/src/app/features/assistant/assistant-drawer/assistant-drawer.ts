@@ -1,6 +1,5 @@
 import { CommonModule } from '@angular/common';
 import { Component, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import {
   DocumentType,
   OnboardingSession,
@@ -12,7 +11,7 @@ import {
 
 @Component({
   selector: 'app-assistant-drawer',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule],
   templateUrl: './assistant-drawer.html',
   styleUrl: './assistant-drawer.scss',
 })
@@ -24,7 +23,6 @@ export class AssistantDrawer {
   readonly error = signal<string | null>(null);
   readonly consentPromptOpen = signal(false);
   readonly consentConfirmationSuccess = signal(false);
-  readonly documentType = signal<DocumentType>('CERTIFICATE_OF_INCORPORATION');
   readonly session = this.onboarding.session;
 
   constructor() {
@@ -42,7 +40,8 @@ export class AssistantDrawer {
   }
 
   get consentRecorded(): boolean {
-    return this.session()?.assistantConsentGranted ?? false;
+    return (this.session()?.assistantPrivacyAcknowledged ?? false)
+      && (this.session()?.assistantExtractionConsent ?? false);
   }
 
   open(): void {
@@ -132,7 +131,7 @@ export class AssistantDrawer {
       return;
     }
     this.error.set(null);
-    this.onboarding.uploadAssistantDocument(this.documentType(), file).subscribe({
+    this.onboarding.uploadAssistantDocument(file).subscribe({
       next: (session) => this.onboarding.updateSession(session),
       error: (err) =>
         this.error.set(extractApiErrorMessage(err, 'Unable to upload the document. Please retry.')),
@@ -147,7 +146,7 @@ export class AssistantDrawer {
   }
 
   assistantDocumentEntries(): {
-    type: DocumentType;
+    type: DocumentType | null;
     name: string;
     size: number;
     detectedType: string;
@@ -156,6 +155,15 @@ export class AssistantDrawer {
     const session = this.session();
     if (!session) {
       return [];
+    }
+    if (session.assistantUploads?.length) {
+      return session.assistantUploads.map((document) => ({
+        type: document.type,
+        name: document.originalFileName,
+        size: document.sizeBytes,
+        detectedType: document.detectedDocumentType ?? 'Pending identification',
+        carryOverStatus: document.stageFiveCarryOverStatus ?? 'Not carried forward',
+      }));
     }
     return Object.entries(session.assistantDocuments).map(([type, document]) => ({
       type: type as DocumentType,

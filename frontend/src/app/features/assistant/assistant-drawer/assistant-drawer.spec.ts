@@ -27,9 +27,9 @@ describe('AssistantDrawer', () => {
     assistantInterfaceState: 'Closed',
     assistantPrivacyAcknowledged: false,
     assistantExtractionConsent: false,
-    assistantConsentGranted: false,
     conversationHistory: [],
     assistantDocuments: {},
+    assistantUploads: [],
     extractionProgressStatus: 'Consent required',
     pendingOverwriteRequests: [],
     skippedFields: [],
@@ -51,7 +51,6 @@ describe('AssistantDrawer', () => {
           ...sessionSignal(),
           assistantPrivacyAcknowledged: privacy,
           assistantExtractionConsent: extraction,
-          assistantConsentGranted: privacy && extraction,
         };
         sessionSignal.set(next);
         return of(next);
@@ -107,7 +106,8 @@ describe('AssistantDrawer', () => {
 
     component.extractionConsent.set(true);
     component.confirmConsent();
-    expect(sessionSignal().assistantConsentGranted).toBe(true);
+    expect(sessionSignal().assistantPrivacyAcknowledged).toBe(true);
+    expect(sessionSignal().assistantExtractionConsent).toBe(true);
   });
 
   it('opens consent only after Upload document and does not open the picker', () => {
@@ -139,7 +139,8 @@ describe('AssistantDrawer', () => {
     component.confirmConsent();
     fixture.detectChanges();
 
-    expect(sessionSignal().assistantConsentGranted).toBe(true);
+    expect(sessionSignal().assistantPrivacyAcknowledged).toBe(true);
+    expect(sessionSignal().assistantExtractionConsent).toBe(true);
     expect(component.consentPromptOpen()).toBe(false);
     expect(clickSpy?.calls.count() ?? 0).toBe(0);
   });
@@ -150,7 +151,6 @@ describe('AssistantDrawer', () => {
       assistantInterfaceState: 'Open' as const,
       assistantPrivacyAcknowledged: true,
       assistantExtractionConsent: true,
-      assistantConsentGranted: true,
     };
     sessionSignal.set(next);
     fixture.detectChanges();
@@ -162,5 +162,6 @@ describe('AssistantDrawer', () => {
 
     expect(component.consentPromptOpen()).toBe(false);
     expect(clickSpy?.calls.count()).toBe(1);
+    expect(fixture.nativeElement.querySelector('select')).toBeNull();
   });
 });

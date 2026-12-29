@@ -92,12 +92,8 @@ export class OnboardingService {
       .pipe(tap((session) => this.session.set(session)));
   }
 
-  uploadAssistantDocument(
-    documentType: DocumentType,
-    file: File,
-  ): Observable<OnboardingSession> {
+  uploadAssistantDocument(file: File): Observable<OnboardingSession> {
     const formData = new FormData();
-    formData.append('documentType', documentType);
     formData.append('file', file);
     return this.http
       .post<OnboardingSession>(

@@ -1,6 +1,5 @@
 package com.pseudoclient.onboarding.assistant;
 
-import com.pseudoclient.onboarding.domain.DocumentType;
 import com.pseudoclient.onboarding.dto.AssistantConsentRequest;
 import com.pseudoclient.onboarding.dto.AssistantInterfaceStateRequest;
 import com.pseudoclient.onboarding.dto.SessionResponse;
@@ -43,8 +42,7 @@ public class AssistantController {
 
     @PostMapping("/sessions/{sessionId}/uploads")
     public SessionResponse uploadDocument(@PathVariable String sessionId,
-                                          @RequestParam("documentType") DocumentType documentType,
                                           @RequestParam("file") MultipartFile file) {
-        return assistantService.uploadDocument(sessionId, documentType, file);
+        return assistantService.uploadDocument(sessionId, file);
     }
 }
