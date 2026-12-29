@@ -6,6 +6,7 @@ This document is the unified technical design for:
 
 - The existing five-stage corporate onboarding client defined in `docs/reference/prd-client.md`.
 - The agentic onboarding assistant defined in `docs/reference/prd-assistant.md`.
+- The automatic onboarding decision agent defined in `docs/reference/prd-decision-agent.md`.
 - The existing Spring Boot backend and Angular frontend in `backend/` and `frontend/`.
 
 The implementation is a non-production bootcamp prototype. External authentication is out of scope; users are assumed authenticated on entry (client AC-01 and assistant AC-01), but the assistant session guard remains mandatory (assistant AC-21). No database is used for active onboarding or assistant state. The existing H2/JPA submitted-snapshot repository is an implementation gap and must be replaced by an in-memory compliance snapshot store for this architecture.
@@ -22,6 +23,9 @@ The implementation is a non-production bootcamp prototype. External authenticati
 8. **Root-mounted drawer.** The assistant is an Angular overlay component mounted by `App`/the onboarding shell, not inside any individual stage.
 9. **No partial fill after timeout/failure.** Extraction transaction logic validates and prepares a merge plan first. Timeout or system failure applies no field changes.
 10. **Cloud LLM-assisted mapping.** Gemini API provides classification and field-mapping from extracted document text. It receives only bounded text and an allowlisted JSON schema; deterministic Java services enforce validation, merge rules, consent, and the extraction lock.
+11. **Decision agent is post-submission only.** A successful Stage 5 submission emits an in-process event referring to the existing submitted application reference. The decision agent consumes the immutable submitted snapshot; it does not read or modify the active wizard or assistant state.
+12. **No second session or identity system.** The decision, result display, and client/assistant remain under the same authenticated application context and existing session lifecycle. The decision agent does not create its own session ID or authentication mechanism.
+13. **Immutable decision result.** A completed decision record and all six rule outcomes are stored read-only. Application status advances from `Submitted for compliance review` to `Active` or `Rejected`; no human approval gate is added.
 
 ## 3. (a) As-Is Client Architecture and Gap Matrix
 
@@ -106,6 +110,9 @@ The detailed requirement matrix in Section 11 maps all client acceptance criteri
 | `pendingOverwriteRequests` | New | Awaiting Replace/Keep decisions |
 | `assistantFilledFields` | New | Canonical field marker set |
 | `extractionLock` | New per-session | `AtomicBoolean`; never global |
+| Submitted application decision fields | New, on submitted snapshot | Decision status, customer identifier, read-only decision record and all six rule outcomes; never writable through onboarding or assistant APIs |
+
+Decision state belongs to the submitted application snapshot, not an active onboarding session. After Stage 5 submission, the original client data and verified documents are frozen. The decision agent evaluates a copy/read-only view and may atomically attach the completed outcome and update only the submitted application's lifecycle status. It never writes back into the five-stage fields, assistant consent, transcript, or extraction metadata.
 
 ### 4.2 Session creation, access, and destruction
 
@@ -126,6 +133,7 @@ The detailed requirement matrix in Section 11 maps all client acceptance criteri
 - Sign-out of an unsubmitted session deletes the active session and all unsubmitted entries, temp files, and assistant state.
 - Starting a new application creates a blank stage 1 session.
 - A submitted compliance snapshot is not mutable and may remain in a separate in-memory read-only submitted store. It is not copied back into an active assistant session.
+- The decision agent may update the submitted application's lifecycle status and attach its immutable result in that store; its original submitted field/document snapshot remains unchanged.
 - At sign-out, active client and assistant state is wiped. The read-only compliance snapshot is a separate submitted record, not an active/draft session.
 
 ### 4.4 Frontend shared store
@@ -460,8 +468,24 @@ The wizard stage components receive canonical marker keys in session data. Angul
 | `.../assistant/AssistantMergeService.java` | Blank-fill, identical skip, overwrite queue, BO merge |
 | `.../assistant/AssistantFieldValidationService.java` | 19 target field rules and skipped warnings |
 | `.../assistant/dto/*.java` | Consent, upload, overwrite, result, and state contracts |
-| `.../repository/InMemorySubmittedApplicationStore.java` | Database-free read-only submitted snapshot store |
+| `.../repository/InMemorySubmittedApplicationStore.java` | Database-free immutable submitted snapshot, lifecycle status, and decision-record aggregate |
 | `frontend/src/app/features/assistant/**` | Drawer, consent, upload/status, overwrite, warnings |
+
+### 7.3 New decision-agent files
+
+| File area | Purpose |
+|---|---|
+| `backend/.../decision/DecisionTriggerListener.java` | Consume successful submission event |
+| `.../decision/DecisionEvaluationService.java` | Orchestrate policy evaluation, deadline, status transition, and result persistence |
+| `.../decision/DecisionConcurrencyGuard.java` | Per-application atomic evaluation lock and duplicate suppression |
+| `.../decision/BankPolicyRule.java` | Contract for one deterministic policy rule |
+| `.../decision/BankPolicyEvaluator.java` | Evaluate all POL-01 through POL-06 without short-circuiting |
+| `.../decision/BankPolicyReferenceDataService.java` | Load validated EU, prohibited NACE, and sanctioned/high-risk reference lists |
+| `.../decision/DecisionRecord.java` | Immutable record and per-rule outcomes |
+| `.../decision/CorporateCustomerIdGenerator.java` | Thread-safe PC-CUST-YYYY-NNNNNN generator |
+| `.../decision/DecisionRecordIdGenerator.java` | Thread-safe PC-DEC-YYYY-NNNNNN generator |
+| `.../events/ApplicationSubmittedEvent.java` | Internal event containing existing application reference |
+| `frontend/src/app/features/onboarding/decision-outcome/**` | Pending, Active, and Rejected outcome display |
 
 ## 8. Validation rules
 
@@ -533,6 +557,10 @@ Duration is a decimal number rendered to two decimal places; the timeout hard ma
 ## 10. Operational guarantees
 
 - Submission has a per-session synchronized/lock guard and returns one reference.
+- A successful submitted-snapshot commit publishes one in-process decision event; duplicate delivery is idempotently suppressed per application reference.
+- The decision agent evaluates all six rules without short-circuiting, and only atomically commits a complete Active/Rejected decision.
+- Decision timeout, reference-data outage, and system failure leave the application Submitted with no customer identifier or partial decision record.
+- Completed decision records and their rule outcomes are immutable.
 - The assistant extraction lock is a per-session `AtomicBoolean`.
 - Extraction uses async execution and `Future.get(..., 300 seconds)`.
 - Lock release, temp cleanup, and status update occur in `finally`.
@@ -642,3 +670,157 @@ Duration is a decimal number rendered to two decimal places; the timeout hard ma
 | AC-01–AC-10 | `AssistantController`, `AssistantService`, `ExtractionJobService`, unified `OnboardingSession`; `AssistantService` preserves stage/state and consent; extraction service performs timer/file/type/merge | Root-mounted `AssistantDrawer`, consent/upload/status components, `OnboardingStore` live update, existing stage components; wizard stays on the active stage |
 | AC-11–AC-20 | Session-persisted interface state, transcript, overwrite queue, marker set, upload metadata, merge service, and `SessionCleanupService` | Minimise/close/reopen components, overwrite confirmation, marker clearing, carry-over list, sign-out clear action |
 | AC-21–AC-37 | Session/auth guard, consent guard, format/size/type/timeout/lock guards, submitted guard, merge/field validation and BO count checks | Exact assistant error/warning rendering, consent blocking, 409 concurrent lock handling, read-only submitted guard, skipped-warning list |
+
+## 13. Decision Agent Architecture
+
+### 13.1 Lifecycle and event flow
+
+The decision agent is a deterministic post-submission policy evaluator, not part of Gemini extraction:
+
+1. The client validates and commits Stage 5 submission, freezes the complete submitted snapshot, and assigns the existing `PC-EU-YYYY-NNNNNN` application reference.
+2. After the snapshot is recorded successfully, `OnboardingService` publishes an internal `ApplicationSubmittedEvent` containing the application reference and submission timestamp. It does not create another session or copy of mutable onboarding state.
+3. `DecisionTriggerListener` resolves the immutable snapshot from `InMemorySubmittedApplicationStore` and calls `DecisionConcurrencyGuard.tryAcquire(applicationReference)`.
+4. If not already decided or running, `DecisionEvaluationService` starts the 300.00-second timer and evaluates all six rules independently against the frozen snapshot and the configured policy reference lists.
+5. After all six results are available, the service creates exactly one immutable decision record:
+   - All six `Pass`: outcome and application status become `Active`; generate one `PC-CUST-YYYY-NNNNNN`.
+   - One or more `Fail`: outcome and application status become `Rejected`; do not generate a customer identifier; retain every failed rule and plain-language reason.
+6. Store the complete decision record and lifecycle status atomically in memory, then release the per-application lock in `finally`.
+7. If timeout, system failure, or required reference-list failure occurs before completion, do not store any decision record or customer identifier. Keep application status `Submitted for compliance review` and release the lock.
+
+The submission event must be emitted only after the submitted snapshot has been successfully stored. The bootcamp implementation uses an in-process Spring application event and bounded asynchronous executor; it does not add a message broker. Since both submitted snapshots and event work are in memory, process restart loses this non-production state and cannot guarantee durable event replay. Durable delivery is a future production concern and is outside this monorepo's current no-database design.
+
+### 13.2 Six policy evaluations
+
+All six rules run for every complete evaluation; a failing rule never short-circuits later checks. Every completed record stores one `Pass` or `Fail` result per rule identifier and a plain-language reason for each failure.
+
+| Rule | Deterministic evaluation |
+|---|---|
+| **POL-01 — EU incorporation and domicile** | Pass only when both `Country of incorporation` and `Registered office country` are in the configured EU member-state list. A failure identifies which country failed. |
+| **POL-02 — No Politically Exposed Persons** | When the alternative declaration is false, pass only if every beneficial owner's PEP declaration is `No`. When the alternative declaration is true, evaluate the senior managing official's PEP declaration instead. |
+| **POL-03 — Turnover ceiling** | Pass when expected annual turnover is less than or equal to EUR 50,000,000.00. Exactly EUR 50,000,000.00 passes. |
+| **POL-04 — Permitted industry sector** | Pass when the submitted NACE Rev. 2.1 code is not in the configured prohibited-sector list. Compare canonical codes, not user-facing descriptions. |
+| **POL-05 — Permitted transaction geographies** | Pass only when none of the submitted primary transaction countries is in the configured sanctioned and high-risk jurisdiction list. Record all violating countries in the failure reason. |
+| **POL-06 — Completeness and verified documents** | Pass when all mandatory client fields are present, both Stage 4 GDPR acknowledgements are true, and the Certificate of incorporation and Identity document are present and verified. Do not penalize omitted optional fields or Articles of association. |
+
+Rule names, IDs, accepted values, and threshold above are fixed by `prd-decision-agent.md`. EU members, prohibited NACE sectors, and sanctioned/high-risk jurisdictions must come from configured bank reference data. Do not invent, infer, or silently substitute these lists. Validate required list availability before completing evaluation; if a required list is missing or unavailable, abort without a decision, leave the application Submitted, and report the prescribed reference-list error.
+
+### 13.3 Decision record and identifiers
+
+`DecisionRecord` is immutable once stored and contains all fields from decision PRD Section 3.3:
+
+- Unique sequential identifier `PC-DEC-YYYY-NNNNNN`.
+- Existing application reference `PC-EU-YYYY-NNNNNN`.
+- Outcome `Active` or `Rejected`.
+- Decision mode `Fully automated`.
+- Corporate customer identifier `PC-CUST-YYYY-NNNNNN` only for `Active`; null/blank for `Rejected`.
+- Decision timestamp displayed in `dd/MM/yyyy HH:mm:ss`.
+- Evaluation duration in seconds formatted to two decimal places, not exceeding `300.00`.
+- Exactly six read-only per-rule outcomes.
+- Record lock status `Read-only`.
+
+Use thread-safe year-scoped sequential generators for the decision record and customer identifier. Generate the corporate customer identifier only after all six rules pass and immediately before the atomic commit. Failed evaluation, rejection, timeout, or infrastructure failure must consume no customer identifier. Store the outcome, lifecycle status, record, and generated ID in one atomic in-memory operation so no partial Active state is visible.
+
+Because this bootcamp architecture explicitly uses in-memory stores, sequential counters and decision records are unique only for the lifetime of the running process. Restart-safe uniqueness and retention require durable storage, which is not part of this design.
+
+### 13.4 Concurrency, idempotency, and timeout
+
+- `DecisionConcurrencyGuard` uses one per-application `AtomicBoolean`; it is not a global lock.
+- Duplicate event while evaluation is running is ignored; the first evaluation continues.
+- Before starting work, check the decision store and submitted snapshot status. Existing `Active`/`Rejected` results are never evaluated or rewritten.
+- A completed record has a read-only guard. Any update/delete attempt returns the PRD's exact read-only error.
+- The timer starts at successful Stage 5 submission and covers rule evaluation, record construction, and atomic store transition.
+- At more than 300.00 seconds, interrupt/cancel the evaluation, discard all uncommitted results, leave status `Submitted for compliance review`, generate no customer ID, create no partial record, and release the lock in `finally`.
+- Temporary infrastructure failure follows the same no-partial-commit behavior and keeps the application Submitted.
+- Reference-data unavailability is a distinct failure with its own PRD message and same no-partial-commit behavior.
+
+The submission flow returns immediately with the Submitted confirmation while the decision evaluation runs. The outcome API exposes `Evaluating` only as transient UI state; it is not a decision record or a change to the Submitted application status. The decision result is published to the Angular shared store by refresh/polling against the same application session; no page reload is needed.
+
+### 13.5 API and customer outcome integration
+
+Extend the existing onboarding API; do not introduce `/api/decision/sessions/{decisionSessionId}` or another session namespace:
+
+| Method | Endpoint | Behavior |
+|---|---|---|
+| GET | `/api/onboarding/sessions/{sessionId}/decision` | Return the submitted application's current status and, when complete, its immutable decision outcome |
+| GET | `/api/onboarding/applications/{applicationReference}/decision` | Return the completed outcome to the authenticated owner of that submitted application |
+
+The application reference is not an authorization secret. The second endpoint must verify ownership using the same authenticated identity context established on portal entry; it must never return a decision solely because a caller knows the reference. The current prototype does not implement external authentication or an identity-to-application ownership repository. Until that existing authenticated identity context is available, expose the decision only through the active existing `sessionId` guard; do not invent a separate login/token mechanism. Post-sign-out/re-entry retrieval requires the existing authentication integration to provide ownership context.
+
+The client confirmation view subscribes to the same session store, shows the Submitted state while evaluation is running, and updates in place to the PRD's Active or Rejected outcome. Active display includes application reference, corporate customer identifier, and decision timestamp. Rejected display includes application reference, decision timestamp, and every failed rule identifier and reason. The decision record and its rule outcomes are never editable.
+
+The UI must preserve these decision PRD messages verbatim:
+
+| Situation | UI message | Back-end message |
+|---|---|---|
+| Evaluation started | `Automated onboarding decision evaluation started.` | — |
+| Active decision completed (AC-03) | `Your corporate client onboarding application has been approved and your account status is now Active.` | — |
+| Active customer outcome (AC-05) | `Your corporate client account is Active.` | — |
+| Generic rejection | `Your corporate client onboarding application has been rejected because it did not meet bank onboarding policy rules.` | `Application rejected under automated policy rule POL-01.` (for POL-01 rejection; for other rules use the exact corresponding PRD message) |
+| Multiple rejection rules | `Your corporate client onboarding application has been rejected. Review the listed policy reasons.` | `Application rejected on multiple automated policy rules.` |
+| Timeout | `Automated onboarding decision evaluation exceeded the 5-minute time limit. Application remains Submitted for compliance review.` | `Onboarding decision evaluation timed out after 300 seconds.` |
+| Temporary system failure | `Automated onboarding decision evaluation failed due to a temporary system error. Application remains Submitted for compliance review.` | `Onboarding decision evaluation failed due to system error.` |
+| Policy lists unavailable | `Required bank policy reference lists are unavailable. Application remains Submitted for compliance review.` | `Bank policy reference list unavailable during evaluation.` |
+| Duplicate while running | `Onboarding decision evaluation is already in progress for the application.` | `Duplicate concurrent onboarding decision trigger blocked.` |
+| Already Active | `The onboarding application has already been decided as Active.` | `Decision trigger ignored for already Active application.` |
+| Already Rejected | `The onboarding application has already been decided as Rejected.` | `Decision trigger ignored for already Rejected application.` |
+| Read-only record | `Completed onboarding decision records are read-only and cannot be modified.` | `Modification blocked on read-only Active decision record.` or `Modification blocked on read-only Rejected decision record.` |
+
+Rule-specific rejection UI text is `Your corporate client onboarding application has been rejected because it did not meet bank onboarding policy rules.`. Each failed rule has its PRD-prescribed back-end reason: `Application rejected under automated policy rule POL-01.`, `Application rejected under automated policy rule POL-02.`, `Application rejected under automated policy rule POL-03.`, `Application rejected under automated policy rule POL-04.`, `Application rejected under automated policy rule POL-05.`, or `Application rejected under automated policy rule POL-06.`.
+
+### 13.6 Frontend and file impact
+
+| Existing/new file | Decision-agent integration |
+|---|---|
+| `backend/.../service/OnboardingService.java` | Publish `ApplicationSubmittedEvent` only after successful snapshot commit |
+| `backend/.../repository/InMemorySubmittedApplicationStore.java` | Hold submitted snapshot and lifecycle status; atomic commit with decision record |
+| `backend/.../dto/ConfirmationResponse.java` | Extend/compose outcome status without changing existing client summary fields |
+| `backend/.../domain/SessionStatus.java` or submitted snapshot status | Represent Submitted, Active, and Rejected separately from editable wizard stages |
+| `backend/.../decision/**` | Trigger listener, evaluation/rules, lists, locks, IDs, record, and store |
+| `backend/.../config/OnboardingProperties.java` | Configure decision executor, evaluation duration, and policy reference data |
+| `frontend/.../core/models/onboarding.models.ts` | Add rule outcome and decision outcome types |
+| `frontend/.../core/services/onboarding.service.ts` | Poll decision status using the existing session/application context |
+| `frontend/.../features/onboarding/confirmation-view/**` | Render Submitted progress then Active/Rejected result and all failed reasons |
+| `frontend/.../features/onboarding/decision-outcome/**` | Optional reusable pending/result display |
+
+Decision evaluation must not call Gemini. All six policy rules are deterministic comparisons over the immutable submission snapshot and configured reference data.
+
+## 14. Full Decision Agent PRD Traceability
+
+| PRD AC | Architecture coverage |
+|---|---|
+| AC-01 | Submission event, per-application lock, 300.00-second timer, immediate in-process trigger |
+| AC-02 | Evaluate all six rule implementations independently and store each result |
+| AC-03 | All six pass => atomic Active transition, customer ID, timestamp, immutable record |
+| AC-04 | Read-only record and per-rule outcomes; release lock |
+| AC-05 | Authenticated Active customer outcome fields |
+| AC-06 | End-to-end <=300.00 seconds and stored evaluation duration |
+| AC-07 | POL-03 inclusive ceiling at exactly EUR 50,000,000.00 |
+| AC-08 | POL-06 allows omitted optional fields and optional Articles of association |
+| AC-09 | POL-02 uses senior managing official PEP when alternative declaration selected |
+| AC-10 | POL-01 incorporation-country failure => Rejected, no customer ID |
+| AC-11 | POL-01 registered-office-country failure => Rejected, no customer ID |
+| AC-12 | POL-02 beneficial-owner PEP `Yes` => Rejected |
+| AC-13 | POL-02 senior-official PEP `Yes` => Rejected |
+| AC-14 | POL-03 turnover > EUR 50,000,000.00 => Rejected with threshold reason |
+| AC-15 | POL-04 prohibited NACE code => Rejected |
+| AC-16 | POL-05 sanctioned/high-risk transaction country => Rejected |
+| AC-17 | POL-06 missing mandatory field, Stage 4 acknowledgement, or verified required document => Rejected |
+| AC-18 | Retain and display every failed rule and reason for multi-rule rejection |
+| AC-19 | No trigger, decision record, or customer ID for unsubmitted sessions |
+| AC-20 | Timeout leaves Submitted, creates no ID/partial record, releases lock |
+| AC-21 | System failure leaves Submitted, creates no ID/partial record, releases lock |
+| AC-22 | Required list unavailable => abort without decision/ID, release lock |
+| AC-23 | Duplicate while running ignored; exactly one completed record |
+| AC-24 | Duplicate trigger for Active ignored; record remains unchanged |
+| AC-25 | Duplicate trigger for Rejected ignored; record remains unchanged |
+| AC-26 | Active decision record modification rejected |
+| AC-27 | Rejected decision record modification rejected |
+
+### 14.1 Decision PRD field traceability
+
+| PRD section | Architecture coverage |
+|---|---|
+| 3.1 Trigger/application inputs | Event carries existing reference, trigger timestamp, Submitted status; immutable snapshot supplies all client fields, PEP data, banking/GDPR values and verified documents |
+| 3.2 Rule evaluation | Six fixed IDs/names/results/reasons and policy lists in Section 13.2 |
+| 3.3 Decision record | Immutable record fields and formats in Section 13.3 |
+| 3.4 Customer outcome display | Authenticated Active/Rejected response and confirmation view in Section 13.5 |
