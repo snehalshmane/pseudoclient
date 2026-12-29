@@ -1,8 +1,8 @@
 # Epic and Story Master Traceability Index
 
-**Status:** Readiness review passed — all seven story files are Approved; implementation approval is still required.
+**Status:** Readiness review passed — all ten story files and six epics are Approved; implementation approval is still required.
 
-This index maps the client gaps identified in `docs/architecture.md`, every Client PRD acceptance criterion, every Assistant PRD acceptance criterion (AC-01–AC-37), and each of the 19 Assistant PRD Section 3.5 auto-fill fields to an implementation story. “Regression” means existing behavior is retained and verified as part of the linked end-to-end slice, not redesigned.
+This index maps the client gaps identified in `docs/architecture.md`, every Client PRD acceptance criterion, every Assistant PRD acceptance criterion (AC-01–AC-37), each of the 19 Assistant PRD Section 3.5 auto-fill fields, and every Decision Agent PRD acceptance criterion (AC-01–AC-27) and Sections 3.1–3.4 field to an implementation story. “Regression” means existing behavior is retained and verified as part of the linked end-to-end slice, not redesigned.
 
 ## Epic and story register
 
@@ -13,6 +13,7 @@ This index maps the client gaps identified in `docs/architecture.md`, every Clie
 | [Epic 3 — Hardened Upload Pipeline, 300s Timer & Concurrency Lock](epic-03-hardened-upload-pipeline.md) | Read-only/file/size/format guards, local PDF/OCR, bounded Gemini call, per-session lock, timer and cleanup | [Story 04](../stories/story-04-upload-pipeline-timer-lock.md) |
 | [Epic 4 — Document Classification, Domain Validation & Blank-Field Auto-Fill](epic-04-classification-validation-autofill.md) | Gemini-proposed classification/mapping, deterministic validation, warnings, and atomic fill of all 19 fields | [Story 05](../stories/story-05-classification-validation-autofill.md) |
 | [Epic 5 — Overwrite Confirmation Workflow & Stage 5 Document Carry-Over](epic-05-overwrite-document-carryover.md) | Identical-value skip, explicit overwrite decisions, verified Stage 5 carry-over/replacement | [Story 06](../stories/story-06-overwrite-confirmation.md), [Story 07](../stories/story-07-stage5-document-carryover.md) |
+| [Epic 6 — Automatic Post-Submission Onboarding Decision](epic-06-decision-agent.md) | Deterministic six-rule evaluation, immutable Active/Rejected outcome, customer confirmation, and failure/idempotency guarantees | [Story 08](../stories/story-08-decision-active-outcome.md), [Story 09](../stories/story-09-decision-rejection-outcome.md), [Story 10](../stories/story-10-decision-safety-and-access.md) |
 
 ## Architecture client-gap traceability
 
@@ -190,3 +191,81 @@ Each field uses the canonical key specified in `docs/architecture.md` Section 4.
 - `docs/architecture.md` — client gap matrix and client status (Sections 3.4–3.5), unified session and field keys (Section 4), API, local extraction, Gemini, and merge contracts (Sections 5.2–5.8), frontend integration (Section 6), client/assistant traceability (Sections 11–12).
 - `docs/reference/prd-client.md` — all client ACs and Sections 3.1–3.7.
 - `docs/reference/prd-assistant.md` — AC-01–AC-37 and Sections 3.1–3.5.
+- `docs/reference/prd-decision-agent.md` — AC-01–AC-27 and Sections 3.1–3.4.
+
+## Decision Agent architecture traceability
+
+| Modified architecture decision | Owning story |
+| --- | --- |
+| Emit in-process submission event only after the immutable submitted snapshot commits | [Story 08](../stories/story-08-decision-active-outcome.md) |
+| Evaluate the immutable snapshot; never write into client fields or assistant state | [Stories 08–10](#decision-agent-acceptance-criteria-traceability) |
+| Deterministic evaluator is separate from Gemini document extraction | [Epic 6](epic-06-decision-agent.md), [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| Per-application lock, duplicate suppression, 300.00-second end-to-end limit | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| Validate configured EU, prohibited NACE, and sanctioned/high-risk reference lists; never invent/fallback | [Stories 08–10](#decision-agent-acceptance-criteria-traceability) |
+| Atomic in-memory commit of lifecycle status and immutable decision record, with customer ID only for Active | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| In-memory, process-lifetime decision IDs and results; no durable event broker or restart guarantee | [Epic 6](epic-06-decision-agent.md), [Story 08](../stories/story-08-decision-active-outcome.md) |
+| Poll pending and final status through the existing authenticated session; no new session ID or app-reference authorization | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| No outcome retrieval after sign-out/re-entry until the existing authenticated owner context exists | [Epic 6](epic-06-decision-agent.md), [Story 10](../stories/story-10-decision-safety-and-access.md) |
+
+## Decision Agent acceptance criteria traceability
+
+| Decision AC | Requirement summary | Story |
+| --- | --- | --- |
+| AC-01 | Trigger automatically after Stage 5 commit; acquire per-application guard and start timer | [Story 08](../stories/story-08-decision-active-outcome.md) |
+| AC-02 | Evaluate all six rules independently and retain each result | [Stories 08–09](#decision-agent-architecture-traceability) |
+| AC-03 | All six pass => Active, customer ID, timestamp, full decision record | [Story 08](../stories/story-08-decision-active-outcome.md) |
+| AC-04 | Completed record and rule outcomes are read-only; release lock | [Story 08](../stories/story-08-decision-active-outcome.md), [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-05 | Show authenticated Active outcome, customer ID, and timestamp | [Story 08](../stories/story-08-decision-active-outcome.md) |
+| AC-06 | Finish and record evaluation duration within 300.00 seconds | [Story 08](../stories/story-08-decision-active-outcome.md), [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-07 | POL-03 passes at exactly EUR 50,000,000.00 | [Story 08](../stories/story-08-decision-active-outcome.md) |
+| AC-08 | POL-06 passes when optional fields and Articles are omitted | [Story 08](../stories/story-08-decision-active-outcome.md) |
+| AC-09 | Use senior managing official PEP for alternative declaration | [Story 08](../stories/story-08-decision-active-outcome.md), [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-10 | Reject on non-EU country of incorporation | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-11 | Reject on non-EU registered-office country | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-12 | Reject on beneficial owner PEP `Yes` | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-13 | Reject on senior managing official PEP `Yes` | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-14 | Reject turnover over EUR 50,000,000.00 with threshold reason | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-15 | Reject prohibited NACE Rev. 2.1 sector | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-16 | Reject sanctioned/high-risk primary transaction geography | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-17 | Reject completeness/verified-document failure and name missing items | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-18 | Retain and display every reason when multiple rules fail | [Story 09](../stories/story-09-decision-rejection-outcome.md) |
+| AC-19 | Keep agent inactive for unsubmitted sessions | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-20 | Timeout leaves Submitted, creates no partial result/ID, releases lock | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-21 | System failure leaves Submitted, creates no partial result/ID, releases lock | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-22 | Missing required reference list aborts without decision or ID | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-23 | Ignore concurrent duplicate trigger while current run continues | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-24 | Ignore duplicate trigger for already Active application | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-25 | Ignore duplicate trigger for already Rejected application | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-26 | Reject modification of Active decision record | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| AC-27 | Reject modification of Rejected decision record | [Story 10](../stories/story-10-decision-safety-and-access.md) |
+
+## Decision Agent Section 3 field traceability
+
+| Section | PRD field(s) | Story |
+| --- | --- | --- |
+| 3.1 Trigger/application inputs | Application reference; trigger timestamp; incoming Submitted status | [Story 08](../stories/story-08-decision-active-outcome.md), [Story 10](../stories/story-10-decision-safety-and-access.md) |
+| 3.1 Corporate input | Country of incorporation; registered-office country; NACE code; mandatory Stage 1 fields | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.1 Ownership/PEP input | Beneficial-owner list or alternative senior official and PEP declaration | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.1 Banking/GDPR input | Expected annual turnover; transaction countries; both Stage 4 acknowledgements | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.1 Document input | Verified Certificate, verified Identity document, optional Articles | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.2 Rule evaluation | POL-01 EU incorporation and domicile | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.2 Rule evaluation | POL-02 No Politically Exposed Persons | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.2 Rule evaluation | POL-03 Turnover ceiling: maximum EUR 50,000,000.00 | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.2 Rule evaluation | POL-04 Permitted industry sector | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.2 Rule evaluation | POL-05 Permitted transaction geographies | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.2 Rule evaluation | POL-06 Completeness and verified documents | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.2 Rule outcome fields | Rule identifier/name; configured threshold/list; Pass/Fail; failure reason | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.3 Decision record | Decision record identifier; application reference; outcome; mode | [Stories 08–10](#decision-agent-acceptance-criteria-traceability) |
+| 3.3 Decision record | Corporate customer identifier; timestamp; duration | [Stories 08–10](#decision-agent-acceptance-criteria-traceability) |
+| 3.3 Decision record | Six read-only rule outcomes; read-only lock status | [Stories 08–10](#decision-agent-acceptance-criteria-traceability) |
+| 3.4 Customer outcome display | Application reference and Active/Rejected status | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+| 3.4 Customer outcome display | Corporate customer identifier when Active | [Story 08](../stories/story-08-decision-active-outcome.md) |
+| 3.4 Customer outcome display | Decision timestamp and every rejection rule/reason | [Stories 08–09](#decision-agent-acceptance-criteria-traceability) |
+
+## Decision Agent story dependencies
+
+| Story | Starts after | Reason |
+| --- | --- | --- |
+| Story 08 | Story 01 | Uses the committed in-memory submitted snapshot and its existing application reference. |
+| Story 09 | Story 08 | Extends the deterministic evaluator and record shape for Rejected outcomes. |
+| Story 10 | Stories 08 and 09 | Applies lifecycle failure/idempotency and read-only checks to both completed outcomes. |
