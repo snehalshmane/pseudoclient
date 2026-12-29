@@ -22,6 +22,7 @@ When the user prompt starts with `RUN DEV` followed by a story file path:
 5. Check off each `[x]` task box in the story file as you complete it.
 6. Write and run automated unit and integration tests for every mapped AC and edge case.
 7. Update the story's **Dev Agent Record** section and set its status to `Ready for Review`.
+8. **Do NOT commit or push changes:** Leave all modified and newly created files uncommitted in the working tree for manual review. Never run `git commit`, `git push`, or `git add`.
 
 When the user prompt starts with `RUN QA` followed by a story file path:
 1. Read `.agents/skills/bmad-qa/SKILL.md` (adopt the BMad QA persona strictly).
