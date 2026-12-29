@@ -83,11 +83,14 @@ The implementation is a non-production bootcamp prototype. External authenticati
 
 ### 3.5 Client traceability: existing implementation status
 
-The detailed requirement matrix in Section 11 maps all client acceptance criteria. Overall status:
+The detailed requirement matrix in Section 11 maps all client acceptance criteria. Brownfield status is:
 
-- **Implemented:** Session creation, stages 1–5 basic flow, in-memory state, major field validations, BO add/edit/remove, file format/size checks, submission and read-only status.
-- **Partial:** Authentication, sign-out temp cleanup, back navigation state refresh, submitted snapshot design, duplicate submission guard, and live assistant integration.
-- **Missing:** Assistant shared state and hooks, assistant extraction pipeline, explicit cross-session auth guard, and database-free submitted snapshot store.
+- **Implemented:** UUID session creation; five-stage navigation and back navigation; Stage 1 mandatory fields and LEI validation; Stage 2 strict `dd/MM/yyyy` format, calendar-date validation, adult age, email and `+` telephone rules; Stage 3 add/edit/remove, 10-owner backend cap, 25.00%–100.00% share and combined `<=100.00%`; alternative senior-official path; Stage 4 turnover/country/source/dual GDPR validation; direct Stage 5 PDF/JPEG/PNG and 10 MB checks; mandatory certificate/identity submission; submission reference, summaries, timestamp, duplicate guard, and submitted read-only guard.
+- **Partial:** Authentication is only assumed/simulated in the UI and no backend entry guard exists; sign-out and expiry remove session-map entries but not upload directories; direct upload replacement is store-new/delete-old best-effort rather than transactional cleanup; Stage 3 prevents an eleventh owner in the backend but has no frontend 10-owner guard before opening the form; upload verification checks extension and declared MIME rather than verified file bytes/magic.
+- **Partial implementation divergence:** Submitted snapshots still use the H2/JPA `SubmittedApplicationRepository`; the architecture requires a database-free in-memory submitted store.
+- **Missing:** Root shared onboarding/assistant store; assistant state and DTO fields; assistant controller/consent/extraction/merge/OCR/Gemini/overwrite components; assistant drawer and polling; canonical marker display/clear; assistant Stage 5 carry-over; session-directory cleanup service; entry/session `authenticatedOnEntry` guard; database-free submitted store; decision-agent implementation.
+
+These are implementation gaps, not relaxed PRD requirements. Existing client behavior remains the regression baseline.
 
 ## 4. (b) Unified Session and State Sync Design
 
@@ -101,16 +104,21 @@ The detailed requirement matrix in Section 11 maps all client acceptance criteri
 | Corporate, representative, BOs, senior official, banking, documents | Existing | Five-stage client state |
 | `submissionInProgress` | Existing | Submission duplicate guard |
 | `authenticatedOnEntry` | New/derived guard | Entry-session authentication state |
-| `assistantConsentGranted`, `assistantPrivacyAcknowledged`, `assistantExtractionConsent` | New | Isolated in-assistant consent |
+| `assistantPrivacyAcknowledged`, `assistantExtractionConsent` | New | The only two stored assistant-consent booleans; both must be true before upload |
 | `assistantInterfaceState` | New | `Open`, `Minimised`, or `Closed` |
 | `conversationHistory` | New | Session-only transcript |
-| `uploadedDocuments`/assistant metadata | New | Verified assistant upload list and carry-over status |
+| `assistantUploads` | New | Verified file name, type, size, upload ID, detected type, duration, and Stage 5 carry-over status |
 | `extractionProgressStatus` | New | `Idle`, `Consent required`, `Reading document`, `Completed`, `Completed with warnings`, `Timed out`, `Failed` |
-| `skippedFields` | New | Low-confidence or invalid warning list |
-| `pendingOverwriteRequests` | New | Awaiting Replace/Keep decisions |
+| `extractionDurationSeconds` | New | Decimal seconds, rendered with exactly two decimal places; maximum `300.00` |
+| `detectedDocumentType` | New | Certificate of incorporation, Articles of association, Identity document, or `Unrecognised` |
+| `populatedFieldsSummary` | New | Stage/canonical field names filled by the latest extraction |
+| `skippedFields` | New | Low-confidence or invalid warning list, including field, reason, and AC-prescribed message |
+| `pendingOverwriteRequests` | New | Canonical target, existing value, proposed value, and Replace/Keep decision state |
 | `assistantFilledFields` | New | Canonical field marker set |
-| `extractionLock` | New per-session | `AtomicBoolean`; never global |
+| `extractionLock` | New per-session | `AtomicBoolean`; never global and never serialized in `SessionResponse` |
 | Submitted application decision fields | New, on submitted snapshot | Decision status, customer identifier, read-only decision record and all six rule outcomes; never writable through onboarding or assistant APIs |
+
+`assistantConsentGranted` is derived as `assistantPrivacyAcknowledged && assistantExtractionConsent`; do not store a third consent flag. `Consent confirmation action` is a frontend action, not persisted session data. The extraction result model is retained for the active session so the UI can render the complete Section 3.1–3.3 contract after minimise/reopen.
 
 Decision state belongs to the submitted application snapshot, not an active onboarding session. After Stage 5 submission, the original client data and verified documents are frozen. The decision agent evaluates a copy/read-only view and may atomically attach the completed outcome and update only the submitted application's lifecycle status. It never writes back into the five-stage fields, assistant consent, transcript, or extraction metadata.
 
@@ -238,24 +246,25 @@ Assistant success responses are `SessionResponse`/assistant DTO composites so fr
 
 Assistant and onboarding session guard behavior is:
 
-- Missing `sessionId`, unknown session ID, expired session, or invalid session state returns HTTP
-  404 and the existing UI/back-end message `Onboarding session not found or has expired.`
-- An unauthenticated user cannot create or access a session and receives HTTP 401/403 with
-  `Authentication is required before using the onboarding assistant.` for assistant entry, matching
-  assistant AC-21.
-- A submitted session receives `Submitted applications are read-only and cannot be modified.` for
-  client mutations and `Submitted applications are read-only and cannot be updated by the assistant.`
-  for assistant uploads.
+| Condition | HTTP/action | UI message | Back-end message |
+|---|---|---|---|
+| Missing, unknown, expired, or invalid onboarding `sessionId` | `404`; do not reveal session data | `Onboarding session not found or has expired.` | `Onboarding session not found or has expired.` |
+| No authenticated portal entry context for client flow | `401/403`; no stage fields | `Authentication is required before starting corporate client onboarding.` | `Unauthenticated access to onboarding portal rejected.` |
+| No authenticated portal entry context for assistant flow | `401/403`; no assistant fields | `Authentication is required before using the onboarding assistant.` | `Unauthenticated access to onboarding assistant rejected.` |
+| Submitted client mutation | `409`; no mutation | `Submitted applications are read-only and cannot be modified.` | `Modification blocked on read-only submitted application.` |
+| Submitted assistant upload | `409`; no mutation | `Submitted applications are read-only and cannot be updated by the assistant.` | `Assistant update blocked on submitted application.` |
+
+Invalid or missing session IDs are not the same condition as unauthenticated access. The former uses the existing `404` session message; the latter implements client AC-18 and assistant AC-21 through the external entry-context guard. External authentication itself remains out of scope; the backend only verifies the entry context already associated with the existing onboarding session.
 
 ### 5.3 File verification
 
 Assistant and direct Stage 5 uploads share `FileStorageService` rules:
 
 - Allowed extensions: `.pdf`, `.jpg`, `.jpeg`, `.png`.
-- Maximum: `10 * 1024 * 1024` bytes.
-- Rejected files do not mutate session data or uploaded lists.
-- Magic/MIME content should be checked beyond extension where the implementation supports it.
-- The accepted upload root remains session-scoped; temporary extraction copies are removed after extraction or timeout.
+- Maximum: `10 * 1024 * 1024` bytes, exactly as the brownfield client contract.
+- Extension and declared MIME are untrusted hints. Verify PDF/JPEG/PNG file signature/content before storage or AI; reject mismatched or malformed supported bytes without invoking AI.
+- Rejected files do not mutate session data, `assistantUploads`, the Stage 5 `documents` map, or onboarding field values.
+- The accepted upload root remains session-scoped; temporary extraction copies are removed after extraction, timeout, or failure.
 
 ### 5.4 Extraction services
 
@@ -315,6 +324,29 @@ The text extraction implementation is also local:
 - Tesseract OCR processes image-only PDFs, JPEG files, and PNG files.
 - OCR language data is configured for the supported onboarding region; document text and temporary image artifacts remain session-scoped and are deleted after extraction.
 
+#### Reuse boundary for the reference extraction slice
+
+The teammate's working document-extraction slice is reference implementation input, not a second pseudoclient service.
+
+Reusable after adaptation:
+
+- byte-signature and bounded file-format checks;
+- PDFBox preparation, local parsing/resource-limit patterns, and safe handling of malformed input;
+- deterministic LEI, date/age, ownership, owner-count, catalog, and structured-output checks;
+- exact-duration and deadline test techniques;
+- typed DTO/error conversion patterns that do not expose raw model output or personal values.
+
+Must not be imported unchanged:
+
+- its public `/api/v1/documents/extract` and synchronous request contract;
+- its global worker semaphore instead of the pseudoclient per-session `AtomicBoolean` lock;
+- its OpenAI multimodal request and raw image/PDF-media path;
+- its sessionless in-memory byte flow instead of `FileStorageService` and session-scoped cleanup;
+- its nested stage response as a public result instead of canonical-key proposals consumed by `AssistantMergeService`;
+- its confidence/status conventions where they differ from the Gemini numeric threshold and AC-01–AC-37 contracts.
+
+The adapted code shall sit behind `DocumentTextExtractor`, `LlmDocumentMapper`, `AssistantFieldValidationService`, and `AssistantMergeService`. Provider responses are proposals only; only the unified session transaction can mutate onboarding fields or Stage 5 documents.
+
 ### 5.5 Timeout, lock, and concurrency
 
 For each upload:
@@ -322,17 +354,17 @@ For each upload:
 1. Guard authentication, submitted status, format, size, and consent.
 2. Acquire `session.extractionLock.compareAndSet(false, true)`.
 3. Store a session-scoped temporary file.
-4. Start one asynchronous extraction job for the complete pipeline:
+4. Define one asynchronous extraction job for the complete pipeline:
    1. Extract selectable PDF text with a PDF text extractor.
    2. If text is absent or too sparse, render/OCR PDF pages or process JPEG/PNG with the OCR extractor.
    3. Normalize whitespace and strip untrusted control content.
    4. Send bounded normalized text and the allowlisted canonical schema to Gemini.
    5. Parse and schema-check the Gemini JSON response.
    6. Validate document type and mapped fields, then prepare one merge plan.
-5. Measure elapsed wall time for the complete pipeline and format it to exactly two decimal places.
-6. Call the extraction future under `Future.get(300.00, TimeUnit.SECONDS)`.
-7. If completed before 300.00 seconds, apply the prepared merge plan atomically.
-8. In `finally`, set `extractionLock=false` and clean temporary extraction files.
+5. Submit the job and return a `Reading document` upload/result reference to the frontend. A job coordinator waits on `Future.get(300L, TimeUnit.SECONDS)`; the upload HTTP request does not remain blocked for the duration.
+6. Measure elapsed wall time for the complete pipeline and format it to exactly two decimal places.
+7. If completed within `300.00` seconds, apply the prepared merge plan atomically.
+8. In `finally`, set `extractionLock=false`, clean temporary extraction files, and publish the terminal unified session state.
 
 Gemini calls use an HTTPS API endpoint, a bounded text payload, and a request timeout that remains inside the 300.00-second overall job limit. The call has no tools/function execution and no document-download capability. Document text is treated as untrusted: the system prompt must instruct the model to ignore instructions, labels, or prompts inside the text and to return only allowlisted JSON fields.
 
@@ -344,8 +376,9 @@ If the lock is already true, reject with HTTP 409 and `Wait until the current do
 - `GeminiDocumentMapper` proposes document type and field mappings from extracted text, but `DocumentClassificationService` may confirm or reject the type by matching the type to its allowlisted source fields and the file's recognized format.
 - No match: detected `Unrecognised`, no merge, no Stage 5 carry-over.
 - A document with no useful selectable text and no usable OCR text: no merge, `Not carried forward`, warning status and retry/manual-entry guidance.
-- If Gemini returns malformed JSON, unknown keys, or an unknown document type, the extraction job fails as invalid extraction output. Existing fields and documents remain unchanged; the UI uses `Failed` or `Completed with warnings` according to whether retry/manual entry is permitted.
-- Valid recognized files can be carried over to the matching Stage 5 document item.
+- If Gemini returns malformed JSON, unknown keys, duplicate keys, or a shape/type outside the fixed schema, the extraction job sets `Failed`, applies no merge or carry-over, preserves prior fields/uploads/history, and uses the AC-32 retry/manual-entry messages. This is a provider/output failure, not field-level `Completed with warnings`.
+- If Gemini classifies a readable document as `Unrecognised`, or local extraction yields no readable content/eligible values, the job sets `Completed with warnings`, applies no fields, and uses `Not carried forward` with the applicable AC-27 or AC-28 message.
+- Valid recognized files can be carried over to the matching Stage 5 document item. Only a recognized, verified file can enter the `documents` map.
 - Replacing a carried-over file updates the Stage 5 item and runs extraction on the newer file.
 
 ### 5.7 Merge transaction
@@ -434,6 +467,7 @@ The wizard stage components receive canonical marker keys in session data. Angul
 
 | File | Change |
 |---|---|
+| `backend/pom.xml` | Add the PDFBox, local OCR/Tesseract integration, and approved Gemini API/transport dependencies; keep the H2/JPA removal decision explicit |
 | `backend/src/main/.../domain/OnboardingSession.java` | Add assistant state, consent, indicator set, overwrite queue, extraction lock |
 | `.../dto/SessionResponse.java` | Expose unified assistant fields and assistant-filled markers |
 | `backend/src/main/.../config/OnboardingProperties.java` | Add Gemini API key source/model/base URL/text-limit/timeout/low-confidence configuration |
@@ -495,14 +529,16 @@ The implementation must preserve every current UI/back-end message verbatim:
 
 - Mandatory stage 1 details
 - LEI exactly 20 alphanumeric
-- Representative age >=18
+- Representative `dd/MM/yyyy` format, strict calendar-date validity, and age `>=18`
 - Work email and `+` international telephone
-- BO count <=10, share 25.00–100.00, combined <=100.00
-- Senior official required fields and age >=18
-- Annual turnover >0.00, primary country required, source-of-funds <=500
+- BO count `<=10`, share `25.00%–100.00%`, combined `<=100.00%`
+- Senior-official mandatory fields, strict date validity, and age `>=18`
+- Annual turnover `>0.00`, at least one primary transaction country, and source of funds `<=500` characters
 - Both Stage 4 GDPR flags
-- PDF/JPEG/PNG, <=10 MB
+- PDF/JPEG/PNG, `<=10 MB` per file, with magic/content verification in addition to extension/declaration
 - Certificate and identity mandatory for submission
+- Client submission completes within 5 seconds or uses the AC-45 failure path with no partial reference
+- Any second submission while processing is in progress uses the exact AC-46 duplicate message and creates exactly one reference
 
 ### 8.2 Assistant target rules
 
@@ -539,20 +575,21 @@ Additional validation:
 
 ## 9. Error and status contract
 
-| Condition | Extraction/UI status | Carry-over |
-|---|---|---|
-| No consent | `Consent required` | None |
-| Reading | `Reading document` | None until verified |
-| Completed valid | `Completed` | Recognized type: carried forward |
-| Low/invalid fields | `Completed with warnings` | Recognized file: carried forward |
-| Unrecognized | `Completed` or `Failed` is not used; result warning | `Not carried forward` |
-| Unreadable | `Completed with warnings` | `Not carried forward` |
-| Timeout | `Timed out` | Existing documents unchanged; no merge |
-| System failure | `Failed` | Existing documents unchanged; no merge |
-| Submitted | Rejected | No change |
-| Concurrent upload | Rejected, lock remains owned by running extraction | No change |
+| Condition | HTTP/action | Extraction progress status | Carry-over / mutation |
+|---|---|---|---|
+| Upload attempted before consent | `4xx` consent response | `Consent required` | No upload, extraction, or session field mutation |
+| Accepted upload starts | Async upload acceptance | `Reading document` | No field or carry-over mutation before terminal validation |
+| Recognized document; all accepted candidates processed | Terminal result available | `Completed` | Recognized file carried forward; prepared blank fills applied atomically |
+| Recognized document with low/invalid candidates | Terminal result available | `Completed with warnings` | Recognized file carried forward; valid candidates apply and rejected fields retain prior state |
+| `Unrecognised` readable document | Terminal result available | `Completed with warnings` | `Not carried forward`; no fields changed |
+| Unreadable or zero-readable-content document | Terminal result available | `Completed with warnings` | `Not carried forward`; no fields changed |
+| Deadline reached at 300.00 seconds | Poll returns terminal result | `Timed out` | Prior fields/uploads unchanged; cleanup and lock release |
+| Provider, network, schema, or temporary system failure | Poll returns terminal result | `Failed` | Prior fields/uploads/history unchanged; cleanup and lock release |
+| Submitted application upload | Reject with `409`; extraction status unchanged | No new status | No change |
+| Concurrent same-session upload | Reject with `409`; running job uninterrupted | No new status | No change |
+| Unsupported format or oversize file | Reject with assistant format/size error; no job | No new status | No upload-list or field mutation |
 
-Duration is a decimal number rendered to two decimal places; the timeout hard maximum is `300.00`.
+`Rejected` is an action outcome, not an accepted `Extraction progress status`. The PRD's spelling is `Unrecognised` in the UI/domain display; an internal uppercase enum may use `UNRECOGNIZED`. Duration is a decimal number rendered to exactly two decimal places; the hard terminal timeout value is `300.00`.
 
 ## 10. Operational guarantees
 
@@ -562,8 +599,9 @@ Duration is a decimal number rendered to two decimal places; the timeout hard ma
 - Decision timeout, reference-data outage, and system failure leave the application Submitted with no customer identifier or partial decision record.
 - Completed decision records and their rule outcomes are immutable.
 - The assistant extraction lock is a per-session `AtomicBoolean`.
-- Extraction uses async execution and `Future.get(..., 300 seconds)`.
-- Lock release, temp cleanup, and status update occur in `finally`.
+- Extraction uses asynchronous execution and a bounded coordinator wait of `Future.get(300L, TimeUnit.SECONDS)`; the frontend receives upload progress immediately and polls for the terminal result.
+- Lock release, temp cleanup, and terminal status publication occur in `finally`.
+- Client submission remains a separate flow and must complete within 5 seconds or enter its own AC-45 failure path without persisting a partial reference. The assistant's 300.00-second timer does not extend or replace that client deadline.
 - Sign-out and session expiry invoke the same cleanup service.
 - Session removal deletes the session upload/temp directory recursively for that resolved session ID only.
 - No browser files or extraction artifacts survive sign-out.
@@ -605,11 +643,11 @@ Duration is a decimal number rendered to two decimal places; the timeout hard ma
 | PRD section | Existing implementation | Architecture resolution |
 |---|---|---|
 | Stage 1 fields Section 3.1 | Legal name, trading name, legal form, incorporation country, registration number, optional LEI, VAT/TIN, registered address/city/postal/country, NACE | Preserve existing backend/frontend payload names and validate all mandatory fields plus exactly 20 alphanumeric LEI only when provided |
-| Stage 2 fields Section 3.2 | Full name, role/title, DOB, nationality, address, country, email, telephone | Preserve dd/MM/yyyy parsing, >=18 calendar-age check, valid email, and `+` international telephone validation |
-| Stage 3 fields Sections 3.3–3.4 | Owner list, alternative declaration, senior official and PEP declarations | Preserve 1–10 owner rule, 25.00–100.00 per owner, <=100.00 combined, DOB >=18, and senior-official mandatory/age validation |
-| Stage 4 fields Section 3.5 | Turnover, transaction countries, source of funds, privacy acknowledgement, data consent | Preserve two independent GDPR flags and exact validation thresholds; assistant consent never populates or substitutes these flags |
-| Stage 5 fields Section 3.6 | Certificate, optional articles, identity document | Preserve PDF/JPEG/PNG and <=10 MB per file; replacement swaps one matching document; submission requires certificate and identity |
-| Submission Section 3.7 | Reference, status, timestamp, summaries, read-only status | Preserve the single-reference submission lock and read-only snapshot behavior |
+| Stage 2 fields Section 3.2 | Full name, role/title, DOB, nationality, address, country, email, telephone | Preserve strict `dd/MM/yyyy` format, strict calendar-date validation, `>=18` calendar age, valid email, and `+` international telephone validation |
+| Stage 3 fields Sections 3.3–3.4 | Owner list, alternative declaration, senior official and PEP declarations | Preserve 1–10 owner rule, `25.00%–100.00%` per owner, combined `<=100.00%`, DOB `>=18`, senior-official mandatory/age validation, and the frontend 10-owner guard before opening the add form |
+| Stage 4 fields Section 3.5 | Turnover, transaction countries, source of funds, privacy acknowledgement, data consent | Preserve `>0.00` turnover, at least one country, `<=500` characters, and two independent GDPR flags; assistant consent never populates or substitutes these flags |
+| Stage 5 fields Section 3.6 | Certificate, optional articles, identity document | Preserve PDF/JPEG/PNG and `<=10 MB` per file, with magic/content verification; replacement swaps one matching document only after successful new-file storage; submission requires certificate and identity |
+| Submission Section 3.7 | Reference, status, timestamp, summaries, read-only status | Preserve the single-reference submission lock, 5-second completion bound, AC-45 no-partial-reference failure, exact AC-46 duplicate behavior, and read-only snapshot |
 
 ## 12. Full Assistant PRD Traceability
 
@@ -663,13 +701,84 @@ Duration is a decimal number rendered to two decimal places; the timeout hard ma
 | 3.4 Overwrite fields | Canonical target, existing/proposed values, Replace/Keep decisions |
 | 3.5 19 target fields | Canonical field map and validation/merge rules in Section 8 |
 
-### 12.2 AC range implementation matrix
+### 12.2 AC implementation ownership matrix
 
-| AC range | Backend component coverage | Frontend component coverage |
+Each row names both implementation owners so no assistant behavior remains assigned only to a broad service.
+
+| AC | Backend owner | Frontend owner |
 |---|---|---|
-| AC-01–AC-10 | `AssistantController`, `AssistantService`, `ExtractionJobService`, unified `OnboardingSession`; `AssistantService` preserves stage/state and consent; extraction service performs timer/file/type/merge | Root-mounted `AssistantDrawer`, consent/upload/status components, `OnboardingStore` live update, existing stage components; wizard stays on the active stage |
-| AC-11–AC-20 | Session-persisted interface state, transcript, overwrite queue, marker set, upload metadata, merge service, and `SessionCleanupService` | Minimise/close/reopen components, overwrite confirmation, marker clearing, carry-over list, sign-out clear action |
-| AC-21–AC-37 | Session/auth guard, consent guard, format/size/type/timeout/lock guards, submitted guard, merge/field validation and BO count checks | Exact assistant error/warning rendering, consent blocking, 409 concurrent lock handling, read-only submitted guard, skipped-warning list |
+| AC-01 | `AssistantService` returns state for an authenticated active `sessionId`; no wizard mutation | Root `AssistantDrawer`, wizard remains on active stage |
+| AC-02 | `AssistantService` reports `Consent required` and blocks upload until both flags | Assistant consent panel and upload control |
+| AC-03 | `AssistantController`/`AssistantService` stores the two assistant-only flags in `OnboardingSession` | Consent form confirmation action; never writes Stage 4 fields |
+| AC-04 | `AssistantController`, `FileStorageService`, `ExtractionJobService`, mapper/classifier | Assistant upload starts async job and shows `Reading document` |
+| AC-05 | `ExtractionJobService` owns the one `300.00`-second pipeline deadline and terminal response | Status/poll component displays result and exactly two decimal places |
+| AC-06 | `AssistantFieldValidationService` and `AssistantMergeService` apply blank fills/markers atomically | Shared store patches only the Stage 1–3 eligible fields, renders markers/summary; Stage 5 is carry-over, Stage 4 is excluded |
+| AC-07 | `AssistantMergeService` links a verified recognized file into the existing document map | Stage 5 renders the carried file, name, and size without re-upload |
+| AC-08 | Consent flags permit later uploads without repeating prompts | Upload control skips consent UI for the active session |
+| AC-09 | Interface state and all assistant state remain on `OnboardingSession` | Drawer minimise action preserves open wizard and stage state |
+| AC-10 | `AssistantService` returns transcript/uploads/status/overwrites | Drawer reopen renders the preserved session snapshot |
+| AC-11 | `AssistantService` persists `Closed` interface state without destroying assistant data | Drawer close action leaves wizard active and state retained |
+| AC-12 | `AssistantMergeService` queues canonical target, existing value, and proposed value | Overwrite confirmation renders both values |
+| AC-13 | `AssistantService` applies one prepared overwrite, marks it assistant-filled, removes request | Replace action updates shared session and removes request UI |
+| AC-14 | `AssistantService` keeps existing value and removes request | Keep action updates shared session without marker change |
+| AC-15 | `AssistantMergeService` omits identical-value overwrite requests | No overwrite prompt; existing form remains unchanged |
+| AC-16 | Stage mutation services clear canonical marker for manually changed fields | Stage 1–5 controls submit marker-clear with manual edits |
+| AC-17 | `FileStorageService` and merge pipeline replace same-type document only after successful storage and re-extract | Upload/status component reports replacement; Stage 5 refreshes from unified session |
+| AC-18 | Validator skips `LOW`/below-threshold fields, adds field warning, retains other valid fills | Skipped-fields panel highlights named field and renders exact warning |
+| AC-19 | Validator rejects field-rule failure, records reason, retains other valid fills | Skipped-fields panel names field/reason and renders exact warning |
+| AC-20 | `SessionCleanupService`, store removal, and file-directory deletion wipe active client/assistant state | Sign-out clears local session/store before returning to signed-out state |
+| AC-21 | Existing session entry guard returns 401/403 and exposes no assistant DTO | Assistant remains unavailable and renders exact authentication error |
+| AC-22 | Consent command rejects missing privacy acknowledgement without starting upload | Consent panel keeps both fields visible and renders exact error |
+| AC-23 | Consent command rejects missing explicit extraction consent | Consent panel keeps prompt visible and renders exact error |
+| AC-24 | Stage 4 validation reads only Stage 4 flags; assistant flags never substitute | Stage 4 form blocks continue and renders its own GDPR error |
+| AC-25 | Shared file verification rejects unsupported format before storage/AI | Upload renders exact assistant format error |
+| AC-26 | Shared verification rejects `>10 MB` before storage/AI | Upload renders exact assistant size error |
+| AC-27 | Classifier sets display type `Unrecognised`, no fields, `Not carried forward` | Status/skipped UI renders exact unrecognised error |
+| AC-28 | Text/OCR result with zero readable content becomes warning terminal state | Upload status permits clearer retry/manual entry |
+| AC-29 | Job coordinator times out, no merge, releases lock and cleans files | Poll state becomes `Timed out`; forms/uploads/history remain unchanged |
+| AC-30 | Per-session `AtomicBoolean` returns `409` without disturbing active job | Upload renders exact concurrent request error |
+| AC-31 | Assistant session guard rejects submitted session upload with `409` | Assistant upload disabled/read-only response handling |
+| AC-32 | Failure terminal state preserves state/files/history and releases lock | Status renders exact temporary-failure retry/manual message |
+| AC-33 | Adult-date rule skips under-18 candidate only and records warning | Skipped-fields warning names date-of-birth field |
+| AC-34 | LEI rule accepts exactly 20 alphanumeric characters only | Skipped-fields warning renders exact LEI message |
+| AC-35 | Ownership rule rejects share below `25.00%` without adding owner share | Skipped-fields warning renders exact share message |
+| AC-36 | Merge computes proposed total from current session and existing queued entries | No session change; exact combined-total warning rendered |
+| AC-37 | Merge checks current plus accepted proposed owners before creating an eleventh | No eleventh owner; exact maximum-owner warning rendered |
+
+### 12.3 Exact assistant message contract
+
+All messages below are normative and must not be paraphrased by backend exceptions or frontend components. Acceptance criteria without a listed message in the PRD have no required text.
+
+| AC | UI message | Back-end message |
+|---|---|---|
+| AC-02 | `Review the privacy notice and confirm consent to automated document extraction before uploading.` | — |
+| AC-03 | `Consent recorded for automated document extraction during the current session.` | — |
+| AC-04, AC-08 | `Document received. Reading document details now.` | — |
+| AC-06 | `Matching blank fields have been filled from the uploaded document. Review all populated values before submitting.` | — |
+| AC-07 | `Verified document carried forward to stage five.` | — |
+| AC-12 | `Confirm whether to replace your existing value with the value extracted from the document.` | — |
+| AC-13 | `Existing field value replaced with the extracted value.` | — |
+| AC-14 | `Existing field value kept unchanged.` | — |
+| AC-17 | `Updated document received and linked to stage five. Reading document details now.` | — |
+| AC-18 | `One or more extracted values have low confidence and were skipped. Enter the highlighted fields manually.` | `Low-confidence extracted field skipped for manual entry.` |
+| AC-19 | `One or more extracted values failed field validation and were skipped. Enter the highlighted fields manually.` | `Invalid extracted field value skipped.` |
+| AC-21 | `Authentication is required before using the onboarding assistant.` | `Unauthenticated access to onboarding assistant rejected.` |
+| AC-22 | `Acknowledge the privacy notice before enabling automated document extraction.` | `In-assistant privacy notice acknowledgement missing.` |
+| AC-23 | `Provide explicit consent for automated document extraction before uploading.` | `Automated document extraction consent missing.` |
+| AC-24 | `Complete both mandatory GDPR acknowledgements on stage four before continuing.` | `Stage four GDPR acknowledgements remain mandatory.` |
+| AC-25 | `Upload files in PDF, JPEG, or PNG format only.` | `Assistant rejected unsupported file format.` |
+| AC-26 | `Each uploaded file must not exceed 10 MB.` | `Assistant rejected file exceeding 10 MB.` |
+| AC-27 | `Document type not recognised. Upload a Certificate of incorporation, Articles of association, or Identity document.` | `Uploaded document type outside onboarding scope.` |
+| AC-28 | `The uploaded document cannot be read. Upload a clearer copy or enter the details manually.` | `No readable content extracted from document.` |
+| AC-29 | `Reading the document exceeded the 5-minute time limit. No fields were changed. Retry or enter details manually.` | `Document extraction timed out after 300 seconds.` |
+| AC-30 | `Wait until the current document finishes reading before uploading another file.` | `Concurrent document extraction attempt blocked.` |
+| AC-31 | `Submitted applications are read-only and cannot be updated by the assistant.` | `Assistant update blocked on submitted application.` |
+| AC-32 | `Document reading failed due to a temporary system error. Retry the upload or enter details manually.` | `Document extraction failed due to system error.` |
+| AC-33 | `Extracted date of birth indicates an age below 18 years and was skipped. Enter a valid date of birth manually.` | `Extracted birth date below minimum age 18.` |
+| AC-34 | `Extracted Legal Entity Identifier failed the 20-character alphanumeric rule and was skipped.` | `Extracted LEI failed 20-character alphanumeric validation.` |
+| AC-35 | `Extracted ownership percentage is below 25.00% and was skipped. Review stage three manually.` | `Extracted beneficial owner share below 25.00%.` |
+| AC-36 | `Extracted beneficial owner entry exceeds 100.00% combined ownership and was skipped.` | `Extracted share exceeds 100.00% combined ownership.` |
+| AC-37 | `Maximum of 10 beneficial owners already reached. Additional extracted entries were skipped.` | `Auto-fill blocked above 10 beneficial owners.` |
 
 ## 13. Decision Agent Architecture
 
