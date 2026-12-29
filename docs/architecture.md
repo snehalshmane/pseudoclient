@@ -1,0 +1,565 @@
+# PseudoClient Unified Client and Agentic Assistant Architecture
+
+## 1. Scope and source of truth
+
+This document is the unified technical design for:
+
+- The existing five-stage corporate onboarding client defined in `docs/reference/prd-client.md`.
+- The agentic onboarding assistant defined in `docs/reference/prd-assistant.md`.
+- The existing Spring Boot backend and Angular frontend in `backend/` and `frontend/`.
+
+The implementation is a non-production bootcamp prototype. External authentication is out of scope; users are assumed authenticated on entry (client AC-01 and assistant AC-01), but the assistant session guard remains mandatory (assistant AC-21). No database is used for active onboarding or assistant state. The existing H2/JPA submitted-snapshot repository is an implementation gap and must be replaced by an in-memory compliance snapshot store for this architecture.
+
+## 2. Architecture decisions
+
+1. **One lifecycle, one key.** `OnboardingSession.sessionId` is the only session identifier. There is no assistant session ID and no parallel authentication context.
+2. **Session owner.** `InMemoryOnboardingSessionStore` owns active client and assistant state for the process lifetime.
+3. **No browser draft persistence.** Angular holds the active session ID in a signal; it uses no `localStorage` or `sessionStorage`.
+4. **Unified state response.** Every mutation returns the current `SessionResponse`, including client fields, documents, status, and assistant state.
+5. **No database-backed active state.** H2/JPA and `SubmittedApplicationRepository` are replaced or disconnected for the unified prototype. Read-only submitted snapshots live in an in-memory submitted-application store.
+6. **No auth system implementation.** `authenticatedOnEntry` is established by an external application boundary and represented as guard state for the existing session. The architecture does not add credentials, cookies, JWT, or an auth provider.
+7. **Assistant state in the onboarding session.** Consent, drawer state, transcript, uploads, extraction status, warnings, and overwrite requests are fields on `OnboardingSession`.
+8. **Root-mounted drawer.** The assistant is an Angular overlay component mounted by `App`/the onboarding shell, not inside any individual stage.
+9. **No partial fill after timeout/failure.** Extraction transaction logic validates and prepares a merge plan first. Timeout or system failure applies no field changes.
+
+## 3. (a) As-Is Client Architecture and Gap Matrix
+
+### 3.1 Current backend architecture
+
+- `POST /api/onboarding/sessions` creates a UUID-backed `OnboardingSession`.
+- `InMemoryOnboardingSessionStore` stores sessions in a `ConcurrentHashMap`, with a scheduled expiry cleanup.
+- `OnboardingService` owns stage validation, field mutation, submission locking, document association, and confirmation construction.
+- Stage responses use `SessionResponse.from(...)`.
+- `OnboardingController` exposes stage and document operations under `/api/onboarding/**`.
+- `FileStorageService` stores files below `pseudoclient.storage.upload-dir/<sessionId>/`.
+- `SubmittedApplicationRepository` currently uses H2/JPA to persist submitted snapshots, despite the active-session state being in memory.
+- There is no Spring Security or HttpSession authentication. Unauthenticated access is not enforced by the backend.
+- Sign-out calls `DELETE /api/onboarding/sessions/{sessionId}` and then clears the Angular session signal.
+- Submitted applications are blocked from modification by `SessionStatus.SUBMITTED_FOR_COMPLIANCE_REVIEW`, `readOnly`, and `guardWritable`.
+
+### 3.2 Current frontend architecture
+
+- `App` routes `/` to `/onboarding`.
+- `OnboardingWizard` creates the session, holds the active `OnboardingSession` in an Angular signal, controls stages 1–5, and renders confirmation at stage 6.
+- `OnboardingService` stores only `sessionId` in an Angular signal and sends all mutations to the backend.
+- The wizard back/continue flow reads and replaces the session response after mutations.
+- Stage components hold editable forms and restore values from `OnboardingSession`.
+- Stage 5 holds an uploaded-document map and blocks submission without Certificate of incorporation and Identity document.
+- Sign-out terminates the local and backend session. Temporary files are not removed by the backend's `deleteSession` path.
+- There is no browser `sessionStorage` or `localStorage` draft persistence.
+- Authentication is simulated: the header hardcodes `m.weber@nordicfreight.example` and the wizard has no authentication guard.
+
+### 3.3 Stage behavior
+
+| Stage | Existing behavior | Requirements hooks |
+|---|---|---|
+| 1 | Corporate entity form, mandatory checks, optional trading name/LEI, strict 20-character LEI validation | Assistant-filled indicators; manual edit clears indicator |
+| 2 | Representative form, strict date format, age 18+, email and international telephone format | Assistant-filled indicators; manual edit clears indicator |
+| 3 | Owner add/edit/remove, 10-owner limit, 25–100 share, combined <=100, alternative declaration and senior official | Assistant owner auto-fill/overwrite; max-entry guard |
+| 4 | Banking fields and separate privacy/data-processing flags; backend and frontend validation | Assistant consent must remain isolated; no assistant fill into Stage 4 GDPR flags |
+| 5 | `PDF/JPEG/PNG`, <=10 MB, replacement, mandatory certificate/identity, optional articles | Receive assistant verified files as `documents[DocumentType]`; no re-upload |
+| Submitted | Snapshot/confidence reference, timestamp, confirmation summaries, read-only guard | Assistant upload guard; no client mutation |
+
+### 3.4 Gap matrix
+
+| Area | Gap | Required change |
+|---|---|---|
+| Authentication | Hardcoded frontend identity and no backend authentication guard | Add an entry guard/check to the existing session lifecycle. Deny session creation and assistant open without authentication. No separate auth mechanism |
+| Sign-out cleanup | Backend removes session but does not delete its temp directory or assistant state | Add transactional session destruction: remove active session, assistant state, all session temp/upload files, transcript, consent, overwrite requests |
+| Submitted persistence | H2/JPA persists snapshots and the app depends on a database | Replace with an in-memory read-only submitted snapshot store; remove H2 JPA dependency for active/session state |
+| Live cross-component sync | Wizard and stage components receive session snapshots, but no root shared store exists for assistant updates | Add a root `OnboardingStore` service and signal; assistant merge applies update session atomically and emits a new session |
+| Assistant hooks | No assistant-filled indicators or manual-edit indicator clearing | Add canonical field marker metadata and clear markers on manual edits |
+| Assistant carry-over | Stage 5 cannot receive assistant uploads except through the existing client upload endpoint | Add assistant file records into the same `documents` map after verified classification |
+| Session navigation guard | Frontend allows wizard routes but backend operations require a session key; no explicit auth flag | Check the existing session is active and authenticated before any `/api/onboarding/**` or `/api/assistant/**` mutation |
+| Stage 3 owner max UI | Backend blocks an 11th owner; frontend should also prevent opening add beyond 10 | Add explicit 10-entry UI guard |
+| Replacement cleanup | Existing replacement deletes the old file only after new file storage succeeds | Keep replacement behavior, but guarantee rollback/cleanup in the assistant as well |
+| System cleanup | Session expiry removes state but not the session upload directory | Session eviction must call file cleanup for the removed session |
+| Missing assistant | No `/api/assistant/**`, extraction, consent, concurrency, merge, or drawer components | Implement the assistant architecture in Section 5 |
+
+### 3.5 Client traceability: existing implementation status
+
+The detailed requirement matrix in Section 11 maps all client acceptance criteria. Overall status:
+
+- **Implemented:** Session creation, stages 1–5 basic flow, in-memory state, major field validations, BO add/edit/remove, file format/size checks, submission and read-only status.
+- **Partial:** Authentication, sign-out temp cleanup, back navigation state refresh, submitted snapshot design, duplicate submission guard, and live assistant integration.
+- **Missing:** Assistant shared state and hooks, assistant extraction pipeline, explicit cross-session auth guard, and database-free submitted snapshot store.
+
+## 4. (b) Unified Session and State Sync Design
+
+### 4.1 Unified session model
+
+`OnboardingSession` is extended, not replaced:
+
+| Field group | Existing or new | Purpose |
+|---|---|---|
+| `sessionId`, `createdAt`, `updatedAt`, `currentStage`, `status` | Existing | Existing lifecycle key and client state |
+| Corporate, representative, BOs, senior official, banking, documents | Existing | Five-stage client state |
+| `submissionInProgress` | Existing | Submission duplicate guard |
+| `authenticatedOnEntry` | New/derived guard | Entry-session authentication state |
+| `assistantConsentGranted`, `assistantPrivacyAcknowledged`, `assistantExtractionConsent` | New | Isolated in-assistant consent |
+| `assistantInterfaceState` | New | `Open`, `Minimised`, or `Closed` |
+| `conversationHistory` | New | Session-only transcript |
+| `uploadedDocuments`/assistant metadata | New | Verified assistant upload list and carry-over status |
+| `extractionProgressStatus` | New | `Idle`, `Consent required`, `Reading document`, `Completed`, `Completed with warnings`, `Timed out`, `Failed` |
+| `skippedFields` | New | Low-confidence or invalid warning list |
+| `pendingOverwriteRequests` | New | Awaiting Replace/Keep decisions |
+| `assistantFilledFields` | New | Canonical field marker set |
+| `extractionLock` | New per-session | `AtomicBoolean`; never global |
+
+### 4.2 Session creation, access, and destruction
+
+1. `POST /api/onboarding/sessions` creates the existing session only after entry authentication is confirmed.
+2. The backend associates `authenticatedOnEntry=true` with that session.
+3. The frontend receives only `sessionId`, `currentStage`, and `status`.
+4. Subsequent onboarding and assistant endpoints require that `sessionId` and treat it as the same active session.
+5. `DELETE /api/onboarding/sessions/{sessionId}`:
+   - locks/invalidates the session,
+   - deletes assistant state and conversation history,
+   - removes all temp and uploaded session files,
+   - removes the session from the unified store.
+6. Session expiry uses the same destruction method, including directory cleanup.
+7. An unauthenticated request receives HTTP 401/403 and the exact assistant/client UI messages defined in the PRDs.
+
+### 4.3 Sign-out and submitted applications
+
+- Sign-out of an unsubmitted session deletes the active session and all unsubmitted entries, temp files, and assistant state.
+- Starting a new application creates a blank stage 1 session.
+- A submitted compliance snapshot is not mutable and may remain in a separate in-memory read-only submitted store. It is not copied back into an active assistant session.
+- At sign-out, active client and assistant state is wiped. The read-only compliance snapshot is a separate submitted record, not an active/draft session.
+
+### 4.4 Frontend shared store
+
+Add `OnboardingStore` or extend `OnboardingService` with:
+
+- `sessionId = signal<string|null>`
+- `session = signal<OnboardingSession|null>`
+- `assistantState = computed(...)`
+- `updateSession(session)` to replace the shared session snapshot
+- `clearSession()` for sign-out
+
+The wizard and `AssistantDrawer` both read/write this service. Assistant responses call `updateSession` once; the wizard updates on signals without reload. Every stage form patches existing values and retains the assistant-filled marker set.
+
+Manual edit flow:
+
+1. A form value changes in stages 1–5.
+2. The stage service removes the canonical field key from `assistantFilledFields` before the save mutation.
+3. The backend unmarks the field in the response.
+4. Overwrite/merge logic never readds that marker unless a later confirmed assistant overwrite applies.
+
+### 4.5 Canonical field keys
+
+Use stable keys matching the target field list rather than display text. The 19 assistant-eligible
+fields are modeled as follows:
+
+| # | Canonical key | PRD field | Stages/source |
+|---|---|---|---|
+| 1 | `corporate.legalName` | Legal name | Stage 1; Certificate or Articles |
+| 2 | `corporate.tradingName` | Trading name | Stage 1; Certificate |
+| 3 | `corporate.legalForm` | Legal form | Stage 1; corporate document |
+| 4 | `corporate.countryOfIncorporation` | Country of incorporation | Stage 1; corporate document |
+| 5 | `corporate.companyRegistrationNumber` | Company registration number | Stage 1; Certificate |
+| 6 | `corporate.lei` | Legal Entity Identifier (LEI) | Stage 1; exactly 20 alphanumeric |
+| 7 | `corporate.vatNumber` | EU VAT or Tax Identification Number | Stage 1; corporate document |
+| 8 | `corporate.registeredStreetAddress` | Registered office street address | Stage 1; Certificate or Articles |
+| 9 | `corporate.registeredPostalCode` | Registered office postal code | Stage 1; Certificate or Articles |
+| 10 | `corporate.registeredCity` | Registered office city | Stage 1; Certificate or Articles |
+| 11 | `corporate.registeredCountry` | Registered office country | Stage 1; Certificate or Articles |
+| 12 | `corporate.naceCode` | Industry classification (NACE code) | Stage 1; NACE Rev. 2.1 |
+| 13 | `representative.fullLegalName` or `beneficialOwner.<id>.fullLegalName` | Full legal name | Stage 2 or Stage 3 |
+| 14 | `representative.dateOfBirth` or `beneficialOwner.<id>.dateOfBirth` | Date of birth | Stage 2 or Stage 3; dd/MM/yyyy; >=18 |
+| 15 | `representative.nationality` or `beneficialOwner.<id>.nationality` | Nationality | Stage 2 or Stage 3 |
+| 16 | `beneficialOwner.<id>.countryOfResidence` | Country of residence | Stage 3; Identity document |
+| 17 | `representative.roleOrTitle` | Role or title | Stage 2 |
+| 18 | `seniorOfficial.roleOrPosition` | Role or position | Stage 3 senior official |
+| 19 | `beneficialOwner.<id>.ownershipPercentage` | Ownership percentage | Stage 3; 25.00–100.00; combined <=100.00 |
+
+Additional existing client keys remain canonical and are not auto-fill targets:
+`representative.streetAddress`, `representative.postalCode`, `representative.city`,
+`representative.country`, `representative.workEmail`, `representative.telephoneNumber`,
+`beneficialOwner.<id>.pepDeclaration`, `seniorOfficial.fullLegalName`,
+`seniorOfficial.dateOfBirth`, `seniorOfficial.nationality`,
+`seniorOfficial.countryOfResidence`, `seniorOfficial.pepDeclaration`, and all Stage 4 banking/GDPR
+keys. Stage 4 keys are never written by assistant consent or extraction.
+
+## 5. (c) Backend `/api/onboarding/**` and `/api/assistant/**` Contracts
+
+### 5.1 Existing onboarding contracts
+
+Preserve the existing endpoints and payload names, validation, and UI messages:
+
+| Method | Endpoint | Behavior |
+|---|---|---|
+| POST | `/api/onboarding/sessions` | Create active session |
+| GET | `/api/onboarding/sessions/{sessionId}` | Return current unified response |
+| DELETE | `/api/onboarding/sessions/{sessionId}` | Full active-session destruction |
+| PUT | `/api/onboarding/sessions/{sessionId}/stage1` | Corporate entity |
+| PUT | `/api/onboarding/sessions/{sessionId}/stage2` | Representative |
+| PUT | `/api/onboarding/sessions/{sessionId}/stage3/declaration` | BO/senior-official declaration |
+| POST | `/api/onboarding/sessions/{sessionId}/stage3/beneficial-owners` | Add owner |
+| PUT | `/api/onboarding/sessions/{sessionId}/stage3/beneficial-owners/{ownerId}` | Update owner |
+| DELETE | `/api/onboarding/sessions/{sessionId}/stage3/beneficial-owners/{ownerId}` | Remove owner |
+| POST | `/api/onboarding/sessions/{sessionId}/stage3/complete` | Validate Stage 3 |
+| PUT | `/api/onboarding/sessions/{sessionId}/stage4` | Banking and Stage 4 GDPR |
+| POST | `/api/onboarding/sessions/{sessionId}/documents/{documentType}` | Direct Stage 5 upload/replacement |
+| POST | `/api/onboarding/sessions/{sessionId}/submit` | Submit and lock |
+
+All onboarding mutation endpoints reject submitted sessions with `Submitted applications are read-only and cannot be modified.`.
+
+### 5.2 Assistant contracts
+
+The assistant has no session-creation or auth endpoint; all paths use the existing `sessionId`.
+External authentication remains out of scope. The existing session mechanism supplies the authenticated
+entry boundary and is not supplemented by cookies, JWT, Spring Security, HttpSession, or an assistant
+session ID. `authenticatedOnEntry` is stored on `OnboardingSession` after external authentication
+confirmation.
+
+| Method | Endpoint | Behavior |
+|---|---|---|
+| GET | `/api/assistant/sessions/{sessionId}/state` | Return assistant state and unified session snapshot |
+| PUT | `/api/assistant/sessions/{sessionId}/interface-state` | Set `Open`, `Minimised`, or `Closed` |
+| PUT | `/api/assistant/sessions/{sessionId}/consent` | Record two isolated consent flags |
+| POST | `/api/assistant/sessions/{sessionId}/uploads` | Verify and start one asynchronous extraction |
+| GET | `/api/assistant/sessions/{sessionId}/uploads/{uploadId}` | Poll extraction result/status |
+| PUT | `/api/assistant/sessions/{sessionId}/overwrites/{requestId}` | `Replace existing value` or `Keep existing value` |
+| POST | `/api/assistant/sessions/{sessionId}/messages` | Add a transcript entry if/when conversational text is enabled |
+
+Assistant success responses are `SessionResponse`/assistant DTO composites so frontend state updates without reload.
+
+`PUT consent` accepts only `{privacyNoticeAcknowledged, automatedExtractionConsent}` and enables upload only when both are true. It never writes Stage 4's `privacyNoticeAcknowledged` or `dataProcessingConsent`.
+
+Assistant and onboarding session guard behavior is:
+
+- Missing `sessionId`, unknown session ID, expired session, or invalid session state returns HTTP
+  404 and the existing UI/back-end message `Onboarding session not found or has expired.`
+- An unauthenticated user cannot create or access a session and receives HTTP 401/403 with
+  `Authentication is required before using the onboarding assistant.` for assistant entry, matching
+  assistant AC-21.
+- A submitted session receives `Submitted applications are read-only and cannot be modified.` for
+  client mutations and `Submitted applications are read-only and cannot be updated by the assistant.`
+  for assistant uploads.
+
+### 5.3 File verification
+
+Assistant and direct Stage 5 uploads share `FileStorageService` rules:
+
+- Allowed extensions: `.pdf`, `.jpg`, `.jpeg`, `.png`.
+- Maximum: `10 * 1024 * 1024` bytes.
+- Rejected files do not mutate session data or uploaded lists.
+- Magic/MIME content should be checked beyond extension where the implementation supports it.
+- The accepted upload root remains session-scoped; temporary extraction copies are removed after extraction or timeout.
+
+### 5.4 Extraction services
+
+Create:
+
+- `AssistantController`
+- `AssistantService`
+- `ExtractionJobService`
+- `DocumentExtractor` interface
+- `DocumentClassificationService`
+- `AssistantMergeService`
+- `AssistantFieldValidationService`
+- `InMemorySubmittedApplicationStore`
+- `SessionCleanupService`
+
+`DocumentExtractor` defines an implementation-independent `extract(Path, ...)` result containing raw text, detected type, mapped fields, confidence, and extraction duration.
+
+No extraction provider, SDK, API key, or external document data store is added to the architecture by this design. The implementation adapter must use the existing bootcamp process and must not persist document data outside session temp storage.
+
+### 5.5 Timeout, lock, and concurrency
+
+For each upload:
+
+1. Guard authentication, submitted status, format, size, and consent.
+2. Acquire `session.extractionLock.compareAndSet(false, true)`.
+3. Store a session-scoped temporary file.
+4. Start async extraction.
+5. Measure elapsed wall time and format to exactly two decimal places.
+6. Call the extraction future under `Future.get(300.00, TimeUnit.SECONDS)`.
+7. If completed before 300.00 seconds, classify and merge.
+8. In `finally`, set `extractionLock=false` and clean temporary extraction files.
+
+If the lock is already true, reject with HTTP 409 and `Wait until the current document finishes reading before uploading another file.`. Timeout sets `Timed out`, 300.00 duration, no field/overwrite merge, and release. A system failure sets `Failed`, preserves existing state/uploads/transcript, and release.
+
+### 5.6 Classification and unreadable rules
+
+- Accepted types: Certificate of incorporation, Articles of association, Identity document for beneficial owner or authorised signatory.
+- No match: detected `Unrecognised`, no merge, no Stage 5 carry-over.
+- Zero extractable fields/content: no merge, `Not carried forward`, warning status and retry/manual-entry guidance.
+- Valid recognized files can be carried over to the matching Stage 5 document item.
+- Replacing a carried-over file updates the Stage 5 item and runs extraction on the newer file.
+
+### 5.7 Merge transaction
+
+For every extraction field:
+
+1. Resolve canonical target key and source stage.
+2. Reject low-confidence fields: add Skipped warning, change nothing.
+3. Validate against the same PRD rules used by client validation.
+4. If the target is blank: set it, mark `assistantFilledFields`, and add a populated summary entry.
+5. If it equals the existing value: change nothing and add no overwrite request.
+6. If it differs: leave existing value unchanged and queue an overwrite request.
+
+For BO or senior-official records:
+
+- validate age, share, combined share, and owner count.
+- share must be between 25.00 and 100.00.
+- combined share must remain <=100.00.
+- create no owner beyond 10.
+- low/invalid entries produce skipped warning entries.
+
+Merge changes and overwrite queue updates are saved as one session mutation. Timeout, unreadable, unrecognized, and system-failure outcomes do not enter merge mode.
+
+## 6. (d) Frontend Components and Shared Store Integration
+
+### 6.1 Component impact
+
+| Component | Integration |
+|---|---|
+| `App` | Mount `AssistantDrawer` root overlay |
+| `OnboardingWizard` | Read shared store; pass live session to stages; handle sign-out and submission |
+| `OnboardingService`/new `OnboardingStore` | Own `sessionId`, session snapshot, assistant API calls, live signal updates |
+| Existing stages 1–5 | Display assistant-filled marker, clear marker on manual edit, accept live session updates |
+| Stage 5 | Also display assistant-carried documents as verified uploads |
+| Confirmation view | Remain read-only; assistant open may be hidden/disabled when submitted |
+
+### 6.2 New assistant components
+
+- `features/assistant/assistant-drawer/assistant-drawer.ts|html|scss`
+- `features/assistant/assistant-consent/assistant-consent.ts|html|scss`
+- `features/assistant/assistant-upload/assistant-upload.ts|html|scss`
+- `features/assistant/overwrite-confirmation/overwrite-confirmation.ts|html|scss`
+- `features/assistant/extraction-status/extraction-status.ts|html|scss`
+- `features/assistant/skipped-fields/skipped-fields.ts|html|scss`
+
+No form in the drawer edits wizard fields directly. It calls assistant APIs and receives the shared session update.
+
+### 6.3 Drawer states
+
+- **Closed:** no panel, state retained in session.
+- **Minimised:** compact control, state retained.
+- **Open:** full root overlay above the wizard; wizard remains active and visible.
+
+The three states are persisted only in `OnboardingSession`. Opening/reopening/reminimising never creates a session or reloads the wizard.
+
+### 6.4 Live field indicators
+
+The wizard stage components receive canonical marker keys in session data. Angular renders an assistant-filled marker adjacent to marked controls. A manual edit emits a marker-clear operation as part of the existing stage save. The drawer and populated summary use the same canonical field names.
+
+## 7. (e) File-Level Impact Map
+
+### 7.1 Existing files to finish or hook
+
+| File | Change |
+|---|---|
+| `backend/src/main/.../domain/OnboardingSession.java` | Add assistant state, consent, indicator set, overwrite queue, extraction lock |
+| `.../dto/SessionResponse.java` | Expose unified assistant fields and assistant-filled markers |
+| `.../service/InMemoryOnboardingSessionStore.java` | Add session destruction cleanup and eviction hook |
+| `.../service/OnboardingService.java` | Add writable/auth guard, manual-edit marker clearing, submitted guard, session cleanup |
+| `.../controller/OnboardingController.java` | Preserve client contracts; add entry guard |
+| `.../storage/FileStorageService.java` | Add directory deletion API and shared assistant verification |
+| `.../config/WebConfig.java` | Route existing API CORS consistently; no auth system |
+| `frontend/src/app/app.ts` | Root-mount drawer |
+| `frontend/src/app/core/services/onboarding.service.ts` | Add shared session store/assistant API adapter |
+| `frontend/src/app/core/models/onboarding.models.ts` | Add assistant DTO/state types and marker keys |
+| `frontend/src/app/features/onboarding/onboarding-wizard/**` | Live store integration, sign-out wipe, submitted drawer guard |
+| `frontend/src/app/features/onboarding/stage1-entity/**` | Marker display/clear |
+| `stage2-representative/**` | Marker display/clear |
+| `stage3-beneficial-owners/**` | Marker display/clear and BO max guards |
+| `stage4-banking-consent/**` | Keep Stage 4 consent isolated |
+| `stage5-documents/**` | Display/reload assistant-carried documents |
+
+### 7.2 New assistant files
+
+| File area | Purpose |
+|---|---|
+| `backend/.../assistant/AssistantController.java` | `/api/assistant/**` contracts |
+| `.../assistant/AssistantService.java` | Consent, state, overwrite, and session guard |
+| `.../assistant/ExtractionJobService.java` | Async/future/300-second timer/lock |
+| `.../assistant/DocumentExtractor.java` | Extraction provider SPI |
+| `.../assistant/DocumentClassificationService.java` | Three-type/unrecognized classification |
+| `.../assistant/AssistantMergeService.java` | Blank-fill, identical skip, overwrite queue, BO merge |
+| `.../assistant/AssistantFieldValidationService.java` | 19 target field rules and skipped warnings |
+| `.../assistant/dto/*.java` | Consent, upload, overwrite, result, and state contracts |
+| `.../repository/InMemorySubmittedApplicationStore.java` | Database-free read-only submitted snapshot store |
+| `frontend/src/app/features/assistant/**` | Drawer, consent, upload/status, overwrite, warnings |
+
+## 8. Validation rules
+
+### 8.1 Client rules
+
+The implementation must preserve every current UI/back-end message verbatim:
+
+- Mandatory stage 1 details
+- LEI exactly 20 alphanumeric
+- Representative age >=18
+- Work email and `+` international telephone
+- BO count <=10, share 25.00–100.00, combined <=100.00
+- Senior official required fields and age >=18
+- Annual turnover >0.00, primary country required, source-of-funds <=500
+- Both Stage 4 GDPR flags
+- PDF/JPEG/PNG, <=10 MB
+- Certificate and identity mandatory for submission
+
+### 8.2 Assistant target rules
+
+All 19 target onboarding fields from assistant PRD Section 3.5 must be validated before fill:
+
+1. Legal name
+2. Trading name
+3. Legal form
+4. Country of incorporation
+5. Company registration number
+6. LEI
+7. EU VAT/TIN
+8. Registered office street
+9. Registered office postal code
+10. Registered office city
+11. Registered office country
+12. Industry/NACE
+13. Full legal name
+14. Date of birth
+15. Nationality
+16. Country of residence
+17. Role/title
+18. Role/position
+19. Ownership percentage
+
+Additional validation:
+
+- LEI exactly 20 alphanumeric.
+- Date of birth >=18 on extraction date.
+- BO ownership share 25.00–100.00.
+- Combined BO ownership <=100.00.
+- Maximum 10 BO entries.
+- Stage 4/assistant consent fields are never equivalent.
+
+## 9. Error and status contract
+
+| Condition | Extraction/UI status | Carry-over |
+|---|---|---|
+| No consent | `Consent required` | None |
+| Reading | `Reading document` | None until verified |
+| Completed valid | `Completed` | Recognized type: carried forward |
+| Low/invalid fields | `Completed with warnings` | Recognized file: carried forward |
+| Unrecognized | `Completed` or `Failed` is not used; result warning | `Not carried forward` |
+| Unreadable | `Completed with warnings` | `Not carried forward` |
+| Timeout | `Timed out` | Existing documents unchanged; no merge |
+| System failure | `Failed` | Existing documents unchanged; no merge |
+| Submitted | Rejected | No change |
+| Concurrent upload | Rejected, lock remains owned by running extraction | No change |
+
+Duration is a decimal number rendered to two decimal places; the timeout hard maximum is `300.00`.
+
+## 10. Operational guarantees
+
+- Submission has a per-session synchronized/lock guard and returns one reference.
+- The assistant extraction lock is a per-session `AtomicBoolean`.
+- Extraction uses async execution and `Future.get(..., 300 seconds)`.
+- Lock release, temp cleanup, and status update occur in `finally`.
+- Sign-out and session expiry invoke the same cleanup service.
+- Session removal deletes the session upload/temp directory recursively for that resolved session ID only.
+- No browser files or extraction artifacts survive sign-out.
+- In-memory state is not a draft store. Reload/browser loss discards the active session.
+
+## 11. Full Client PRD Traceability
+
+| PRD AC | Architecture coverage |
+|---|---|
+| AC-01–03 | Session start and Stage 1–2 navigation |
+| AC-04 | BO add, limit and combined-total recalculation |
+| AC-05 | Stage 3 validation and Stage 4 navigation |
+| AC-06 | Stage 4 validation and Stage 5 navigation |
+| AC-07 | Direct/assistant verified Stage 5 upload |
+| AC-08 | Submission pipeline, reference, timestamp, lock |
+| AC-09 | Session snapshot back navigation |
+| AC-10 | Alternate Stage 3 declaration and senior official |
+| AC-11 | Senior official Stage 3 completion |
+| AC-12 | BO update and total recalculation |
+| AC-13 | BO remove and total recalculation |
+| AC-14 | Optional fields and optional articles |
+| AC-15 | Replace direct/assistant document |
+| AC-16 | New blank session; preserve read-only submitted snapshot |
+| AC-17 | Full unsubmitted sign-out cleanup |
+| AC-18 | Entry guard |
+| AC-19 | Submitted modification guard |
+| AC-20–23 | Stage 1/2 mandatory and format validation |
+| AC-24–28 | DOB/email/telephone Stage 2 validation |
+| AC-29–33 | Stage 3 no-owner, owner limit, age, share, combined share |
+| AC-34–35 | Senior official fields and age |
+| AC-36–40 | Banking and Stage 4 GDPR validation |
+| AC-41–42 | Direct upload format/size |
+| AC-43–44 | Submission mandatory document checks |
+| AC-45 | Temporary submission failure and retry snapshot preservation |
+| AC-46 | Submission processing lock |
+
+### 11.1 Client brownfield field and stage traceability
+
+| PRD section | Existing implementation | Architecture resolution |
+|---|---|---|
+| Stage 1 fields Section 3.1 | Legal name, trading name, legal form, incorporation country, registration number, optional LEI, VAT/TIN, registered address/city/postal/country, NACE | Preserve existing backend/frontend payload names and validate all mandatory fields plus exactly 20 alphanumeric LEI only when provided |
+| Stage 2 fields Section 3.2 | Full name, role/title, DOB, nationality, address, country, email, telephone | Preserve dd/MM/yyyy parsing, >=18 calendar-age check, valid email, and `+` international telephone validation |
+| Stage 3 fields Sections 3.3–3.4 | Owner list, alternative declaration, senior official and PEP declarations | Preserve 1–10 owner rule, 25.00–100.00 per owner, <=100.00 combined, DOB >=18, and senior-official mandatory/age validation |
+| Stage 4 fields Section 3.5 | Turnover, transaction countries, source of funds, privacy acknowledgement, data consent | Preserve two independent GDPR flags and exact validation thresholds; assistant consent never populates or substitutes these flags |
+| Stage 5 fields Section 3.6 | Certificate, optional articles, identity document | Preserve PDF/JPEG/PNG and <=10 MB per file; replacement swaps one matching document; submission requires certificate and identity |
+| Submission Section 3.7 | Reference, status, timestamp, summaries, read-only status | Preserve the single-reference submission lock and read-only snapshot behavior |
+
+## 12. Full Assistant PRD Traceability
+
+| PRD AC | Architecture coverage |
+|---|---|
+| AC-01 | Root drawer, existing active stage unchanged |
+| AC-02 | First-upload consent gate |
+| AC-03 | Two assistant consent flags in unified session |
+| AC-04 | Verification, classification, async timer |
+| AC-05 | 300-second extraction and result contract |
+| AC-06 | Blank-fill transaction and assistant markers |
+| AC-07 | Verified document map and Stage 5 carry-over |
+| AC-08 | Subsequent upload skips consent |
+| AC-09 | Drawer minimised state retains unified session |
+| AC-10 | Drawer reopen restores transcript/uploads/status/overwrites |
+| AC-11 | Drawer close state retained |
+| AC-12 | Differing extracted value queues overwrite |
+| AC-13 | Replace and marker/queue resolution |
+| AC-14 | Keep and queue resolution |
+| AC-15 | Identical value skip |
+| AC-16 | Manual edit marker clearing |
+| AC-17 | New identical-type file replaces Stage 5 item |
+| AC-18 | Low-confidence skipped warning and valid fills |
+| AC-19 | Invalid-field skipped warning and valid fills |
+| AC-20 | Sign-out destroys all active assistant state/files |
+| AC-21 | Assistant entry/session guard |
+| AC-22 | Privacy notice consent blocker |
+| AC-23 | Extraction consent blocker |
+| AC-24 | Stage 4 consent remains separate |
+| AC-25 | Unsupported format rejection |
+| AC-26 | >10 MB rejection |
+| AC-27 | Unrecognised type and no carry-over |
+| AC-28 | Unreadable/no content and no carry-over |
+| AC-29 | Timeout, unchanged fields, lock release |
+| AC-30 | Per-session concurrent lock rejection |
+| AC-31 | Submitted upload rejection |
+| AC-32 | Failure preserves state/uploads/history and releases lock |
+| AC-33 | Under-18 DOB skipped |
+| AC-34 | Invalid LEI skipped |
+| AC-35 | BO share below 25 skipped |
+| AC-36 | Combined ownership >100 skipped |
+| AC-37 | 11th BO blocked |
+
+### 12.1 Assistant Section 3.1–3.5 field traceability
+
+| Section | Coverage |
+|---|---|
+| 3.1 Interface fields | Drawer state, transcript, upload input, extraction status, uploaded list |
+| 3.2 Consent fields | Two independent booleans and confirmation action |
+| 3.3 Extraction results | Type, 2-decimal duration, populated summary, skipped warnings, markers, carry-over status |
+| 3.4 Overwrite fields | Canonical target, existing/proposed values, Replace/Keep decisions |
+| 3.5 19 target fields | Canonical field map and validation/merge rules in Section 8 |
+
+### 12.2 AC range implementation matrix
+
+| AC range | Backend component coverage | Frontend component coverage |
+|---|---|---|
+| AC-01–AC-10 | `AssistantController`, `AssistantService`, `ExtractionJobService`, unified `OnboardingSession`; `AssistantService` preserves stage/state and consent; extraction service performs timer/file/type/merge | Root-mounted `AssistantDrawer`, consent/upload/status components, `OnboardingStore` live update, existing stage components; wizard stays on the active stage |
+| AC-11–AC-20 | Session-persisted interface state, transcript, overwrite queue, marker set, upload metadata, merge service, and `SessionCleanupService` | Minimise/close/reopen components, overwrite confirmation, marker clearing, carry-over list, sign-out clear action |
+| AC-21–AC-37 | Session/auth guard, consent guard, format/size/type/timeout/lock guards, submitted guard, merge/field validation and BO count checks | Exact assistant error/warning rendering, consent blocking, 409 concurrent lock handling, read-only submitted guard, skipped-warning list |
