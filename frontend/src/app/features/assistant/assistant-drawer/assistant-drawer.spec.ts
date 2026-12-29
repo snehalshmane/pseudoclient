@@ -123,6 +123,14 @@ describe('AssistantDrawer', () => {
 
     expect(component.consentPromptOpen()).toBe(true);
     expect(clickSpy?.calls.count() ?? 0).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain(
+      'Review the privacy notice and confirm consent to automated document extraction before uploading.',
+    );
+    expect(fixture.nativeElement.textContent).toContain(
+      'Gemini is a third-party processor',
+    );
+    const confirmButton = fixture.nativeElement.querySelector('.assistant-confirm') as HTMLButtonElement;
+    expect(confirmButton.disabled).toBeTrue();
   });
 
   it('records consent and enables a fresh upload without opening the picker automatically', () => {
@@ -143,6 +151,9 @@ describe('AssistantDrawer', () => {
     expect(sessionSignal().assistantExtractionConsent).toBe(true);
     expect(component.consentPromptOpen()).toBe(false);
     expect(clickSpy?.calls.count() ?? 0).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain(
+      'Consent recorded for automated document extraction during the current session.',
+    );
   });
 
   it('opens the picker directly for subsequent uploads after consent', () => {

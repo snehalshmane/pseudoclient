@@ -107,7 +107,15 @@ Mount the assistant as a root overlay available throughout stages 1–5, retain 
 
 ## QA Results
 
-<!-- Empty until verification is run. -->
+**Status:** Ready for Review
+
+**QA date:** 2026-12-29
+
+- **Failed:** Exact Stage 4 backend error messages are bypassed by Bean Validation for expected annual turnover, primary transaction countries, and source of funds. `@DecimalMin`, `@NotEmpty`, and `@Size` return UI messages such as `Expected annual turnover must be greater than 0.00 EUR.`, `Select at least one primary transaction country.`, and `Source of funds must not exceed 500 characters.` before `OnboardingService.validateBankingRequest` can return the required back-end messages `Annual turnover must exceed 0.00 EUR.`, `Primary transaction country selection is empty.`, and `Source of funds exceeded 500 characters.`.
+- **Required fix:** Remove or adjust the conflicting Bean Validation constraints so Stage 4 validation is handled authoritatively by `OnboardingService` for exact back-end messages, or map those validation failures to the exact back-end messages while preserving the exact UI messages. Keep the existing UI validation unchanged.
+- **Added coverage:** `OnboardingFlowIntegrationTest` now checks the missing extraction-consent upload guard and Stage 4 turnover, source-of-funds, transaction-country, privacy, and data-processing cases. `AssistantDrawer` specs now assert exact AC-02 disclosure/text and confirm-button disabled behavior plus exact AC-03 success text.
+- **Test result:** `mvn -q test` was run and the new Stage 4 back-end-message assertion exposed the validation conflict above. `npm run build -- --configuration development` passed.
+- **Browser test result:** `npm test -- --watch=false --browsers=ChromeHeadless` could not launch because Chrome/Chromium is not installed or available through `CHROME_BIN`; Karma component execution remains not verified in this environment.
 
 ## References
 

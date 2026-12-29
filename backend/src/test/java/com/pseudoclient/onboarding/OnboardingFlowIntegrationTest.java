@@ -2,6 +2,7 @@ package com.pseudoclient.onboarding;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pseudoclient.onboarding.service.InMemoryOnboardingSessionStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -32,6 +33,9 @@ class OnboardingFlowIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private InMemoryOnboardingSessionStore sessionStore;
 
     @Test
     void completesFiveStageOnboardingAndLocksSubmittedApplication() throws Exception {
@@ -323,6 +327,14 @@ class OnboardingFlowIntegrationTest {
                 .andExpect(jsonPath("$.message")
                         .value("In-assistant privacy notice acknowledgement missing."));
 
+        sessionStore.find(sessionId).orElseThrow().setAssistantPrivacyAcknowledged(true);
+        mockMvc.perform(multipart("/api/assistant/sessions/{id}/uploads", sessionId)
+                        .file(certificate))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Automated document extraction consent missing."));
+        sessionStore.find(sessionId).orElseThrow().setAssistantPrivacyAcknowledged(false);
+
         mockMvc.perform(put("/api/assistant/sessions/{id}/consent", sessionId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"privacyNoticeAcknowledged\":true,\"automatedExtractionConsent\":true}"))
@@ -342,5 +354,71 @@ class OnboardingFlowIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message")
                         .value("Onboarding session not found or has expired."));
+    }
+
+    @Test
+    void validatesStageFourFieldsAndKeepsBothGdprAcknowledgementsMandatory() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/onboarding/sessions")).andReturn();
+        String sessionId = objectMapper.readTree(created.getResponse().getContentAsString()).get("sessionId").asText();
+
+        mockMvc.perform(put("/api/assistant/sessions/{id}/consent", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"privacyNoticeAcknowledged\":true,\"automatedExtractionConsent\":true}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/onboarding/sessions/{id}/stage4", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"expectedAnnualTurnover":0.00,"primaryTransactionCountries":["Netherlands"],"sourceOfFunds":"Valid source","privacyNoticeAcknowledged":true,"dataProcessingConsent":true}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Annual turnover must exceed 0.00 EUR."));
+
+        mockMvc.perform(put("/api/onboarding/sessions/{id}/stage4", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"expectedAnnualTurnover":100.00,"primaryTransactionCountries":["Netherlands"],"sourceOfFunds":"%s","privacyNoticeAcknowledged":true,"dataProcessingConsent":true}
+                                """.formatted("A".repeat(501))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Source of funds exceeded 500 characters."));
+
+        mockMvc.perform(put("/api/onboarding/sessions/{id}/stage4", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"expectedAnnualTurnover":100.00,"primaryTransactionCountries":[],"sourceOfFunds":"Valid source","privacyNoticeAcknowledged":true,"dataProcessingConsent":true}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Primary transaction country selection is empty."));
+
+        mockMvc.perform(put("/api/onboarding/sessions/{id}/stage4", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"expectedAnnualTurnover":100.00,"primaryTransactionCountries":["Netherlands"],"sourceOfFunds":"Valid source","privacyNoticeAcknowledged":false,"dataProcessingConsent":true}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("GDPR privacy notice acknowledgement missing."));
+
+        mockMvc.perform(put("/api/onboarding/sessions/{id}/stage4", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"expectedAnnualTurnover":100.00,"primaryTransactionCountries":["Netherlands"],"sourceOfFunds":"Valid source","privacyNoticeAcknowledged":true,"dataProcessingConsent":false}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("GDPR data processing consent missing."));
+
+        mockMvc.perform(put("/api/onboarding/sessions/{id}/stage4", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"expectedAnnualTurnover":100.00,"primaryTransactionCountries":["Netherlands"],"sourceOfFunds":"Valid source","privacyNoticeAcknowledged":true,"dataProcessingConsent":true}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentStage").value(5))
+                .andExpect(jsonPath("$.bankingProfile.privacyNoticeAcknowledged").value(true))
+                .andExpect(jsonPath("$.bankingProfile.dataProcessingConsent").value(true));
     }
 }
