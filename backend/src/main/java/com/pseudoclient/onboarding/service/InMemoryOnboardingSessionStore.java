@@ -2,6 +2,8 @@ package com.pseudoclient.onboarding.service;
 
 import com.pseudoclient.onboarding.config.OnboardingProperties;
 import com.pseudoclient.onboarding.domain.OnboardingSession;
+import com.pseudoclient.onboarding.storage.FileStorageService;
+import com.pseudoclient.onboarding.exception.OnboardingException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -21,9 +23,12 @@ public class InMemoryOnboardingSessionStore {
 
     private final Map<String, OnboardingSession> sessions = new ConcurrentHashMap<>();
     private final OnboardingProperties properties;
+    private final FileStorageService fileStorageService;
 
-    public InMemoryOnboardingSessionStore(OnboardingProperties properties) {
+    public InMemoryOnboardingSessionStore(OnboardingProperties properties,
+                                          FileStorageService fileStorageService) {
         this.properties = properties;
+        this.fileStorageService = fileStorageService;
     }
 
     public OnboardingSession create() {
@@ -53,6 +58,16 @@ public class InMemoryOnboardingSessionStore {
     public void evictExpired() {
         long ttlMinutes = properties.session() == null ? 120 : properties.session().ttlMinutes();
         Instant cutoff = Instant.now().minus(Duration.ofMinutes(ttlMinutes));
-        sessions.entrySet().removeIf(entry -> entry.getValue().getUpdatedAt().isBefore(cutoff));
+        sessions.entrySet().removeIf(entry -> {
+            boolean expired = entry.getValue().getUpdatedAt().isBefore(cutoff);
+            if (expired) {
+                try {
+                    fileStorageService.deleteSessionFiles(entry.getKey());
+                } catch (OnboardingException ex) {
+                    return false;
+                }
+            }
+            return expired;
+        });
     }
 }

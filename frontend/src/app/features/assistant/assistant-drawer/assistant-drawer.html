@@ -1,0 +1,98 @@
+@if (session()) {
+  @if (state === 'Closed') {
+    <button type="button" class="assistant-launch" (click)="open()">Open onboarding assistant</button>
+  } @else if (state === 'Minimised') {
+    <button type="button" class="assistant-minimized" (click)="open()">
+      Onboarding assistant · Open
+    </button>
+  } @else {
+    <aside class="assistant-drawer" aria-label="Onboarding assistant">
+      <header class="assistant-header">
+        <div>
+          <span class="assistant-kicker">Assisted onboarding</span>
+          <h2>Onboarding assistant</h2>
+        </div>
+        <div class="assistant-controls">
+          <button type="button" (click)="minimise()" aria-label="Minimise assistant">_</button>
+          <button type="button" (click)="close()" aria-label="Close assistant">×</button>
+        </div>
+      </header>
+
+      @if (!consentRecorded) {
+        <section class="assistant-consent">
+          <p class="assistant-message">
+            Review the privacy notice and confirm consent to automated document extraction before uploading.
+          </p>
+          <p>
+            Gemini is a third-party processor used to classify the document and map bounded, locally extracted
+            normalized text for this onboarding session. Raw document bytes and unrelated onboarding data are not
+            sent. Authentication material and transcript text are not included.
+          </p>
+          <label>
+            <input type="checkbox" [checked]="privacyAcknowledged()" (change)="privacyAcknowledged.set($any($event.target).checked)" />
+            I acknowledge the in-assistant privacy notice.
+          </label>
+          <label>
+            <input type="checkbox" [checked]="extractionConsent()" (change)="extractionConsent.set($any($event.target).checked)" />
+            I explicitly consent to automated document extraction.
+          </label>
+          <button
+            type="button"
+            class="assistant-confirm"
+            [disabled]="!privacyAcknowledged() || !extractionConsent()"
+            (click)="confirmConsent()"
+          >
+            Confirm consent
+          </button>
+        </section>
+      } @else {
+        <section class="assistant-upload">
+          <p>Consent recorded for automated document extraction during the current session.</p>
+          <label>
+            Document type
+            <select [ngModel]="documentType()" (ngModelChange)="documentType.set($event)">
+              <option value="CERTIFICATE_OF_INCORPORATION">Certificate of incorporation</option>
+              <option value="ARTICLES_OF_ASSOCIATION">Articles of association</option>
+              <option value="IDENTITY_DOCUMENT">Identity document</option>
+            </select>
+          </label>
+          <input
+            #assistantFile
+            type="file"
+            hidden
+            accept=".pdf,.jpg,.jpeg,.png"
+            (change)="onFileSelected($event)"
+          />
+          <button type="button" class="assistant-confirm" (click)="assistantFile.click()">Choose file</button>
+        </section>
+      }
+
+      @if (session()?.conversationHistory?.length) {
+        <section class="assistant-section">
+          <h3>Conversation</h3>
+          @for (entry of session()?.conversationHistory; track $index) {
+            <p>{{ entry }}</p>
+          }
+        </section>
+      }
+
+      @if (assistantDocumentEntries().length) {
+        <section class="assistant-section">
+          <h3>Uploaded documents</h3>
+          @for (document of assistantDocumentEntries(); track document.type) {
+            <p>{{ document.name }} · {{ formatSize(document.size) }}</p>
+          }
+        </section>
+      }
+
+      <section class="assistant-section">
+        <h3>Extraction status</h3>
+        <p>{{ session()?.extractionProgressStatus }}</p>
+      </section>
+
+      @if (error()) {
+        <div class="assistant-error" role="alert">{{ error() }}</div>
+      }
+    </aside>
+  }
+}

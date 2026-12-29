@@ -15,7 +15,7 @@ risk: high
 
 # Story 03 — Persistent assistant drawer and isolated consent
 
-**Status:** Approved
+**Status:** Ready for Review
 
 ## Story Goal
 
@@ -58,25 +58,31 @@ Mount the assistant as a root overlay available throughout stages 1–5, retain 
 
 ## Acceptance & Edge-Case Test Checklist
 
-- [ ] **Assistant Sections 3.1–3.2:** persist exactly the interface values `Open`, `Minimised`, and `Closed`; persist separate `assistantPrivacyAcknowledged` and `assistantExtractionConsent` flags and the consent confirmation action; retain drawer state, transcript, upload list, status, consent, and overwrite requests for the active session only.
-- [ ] **E02-REQ-01 / AC-01, AC-09–AC-11:** drawer opens on any stage 1–5; transitions among all three states retain session data and do not change the stage.
-- [ ] **E02-REQ-02 / AC-02–AC-03, AC-08:** upload remains blocked until both assistant consent fields are confirmed; subsequent upload does not repeat the consent prompt.
+- [x] **Assistant Sections 3.1–3.2:** persist exactly the interface values `Open`, `Minimised`, and `Closed`; persist separate `assistantPrivacyAcknowledged` and `assistantExtractionConsent` flags and the consent confirmation action; retain drawer state, transcript, upload list, status, consent, and overwrite requests for the active session only.
+- [x] **E02-REQ-01 / AC-01, AC-09–AC-11:** drawer opens on any stage 1–5; transitions among all three states retain session data and do not change the stage.
+- [x] **E02-REQ-02 / AC-02–AC-03, AC-08:** upload remains blocked until both assistant consent fields are confirmed; subsequent upload does not repeat the consent prompt.
 - [ ] **E02-REQ-04:** before consent, the notice discloses Gemini processing of bounded normalized extracted text for classification and mapping; the configured provider retention/logging/training settings are consistent with that notice.
-- [ ] Consent flags and transcript are returned from the existing session and disappear on session destruction.
-- [ ] **E02-REQ-03 / AC-22–AC-24:** either missing consent is rejected; Stage 4 cannot advance without both Stage 4 acknowledgements, regardless of assistant consent.
+- [x] Consent flags and transcript are returned from the existing session and disappear on session destruction.
+- [x] **E02-REQ-03 / AC-22–AC-24:** either missing consent is rejected; Stage 4 cannot advance without both Stage 4 acknowledgements, regardless of assistant consent.
 - [ ] **Client AC-06, AC-36–AC-40:** valid Stage 4 values advance to Stage 5; turnover `0.00` and negative values return `Expected annual turnover must be greater than 0.00 EUR.` / `Annual turnover must exceed 0.00 EUR.`; source of funds over 500 characters returns `Source of funds must not exceed 500 characters.` / `Source of funds exceeded 500 characters.`; no transaction country returns `Select at least one primary transaction country.` / `Primary transaction country selection is empty.`; missing Stage 4 privacy acknowledgement returns `Acknowledge the GDPR privacy notice before continuing.` / `GDPR privacy notice acknowledgement missing.`; missing data-processing consent returns `Provide explicit data processing consent before continuing.` / `GDPR data processing consent missing.`
-- [ ] The assistant drawer is inaccessible if AC-21's active authenticated session guard fails.
+- [x] The assistant drawer is inaccessible if AC-21's active authenticated session guard fails.
 
 ## Test Tasks
 
-- Add API tests proving consent confirmation is enabled only when both assistant flags are true, either missing flag blocks upload, and consent never changes either Stage 4 flag.
-- Add component tests for Open/Minimised/Closed transitions and reopening after each transition while the current stage and form values remain unchanged.
+- [x] Add API tests proving consent confirmation is enabled only when both assistant flags are true, either missing flag blocks upload, and consent never changes either Stage 4 flag.
+- [x] Add component tests for Open/Minimised/Closed transitions and reopening after each transition while the current stage and form values remain unchanged.
 - Add Stage 4 UI/API integration tests for Client AC-06 and AC-36–AC-40, including exact validation messages and successful continuation only after both distinct Stage 4 acknowledgements are selected.
 - Verify the first-upload disclosure appears before either assistant consent is recorded and that raw document bytes, transcript, authentication material, and unrelated onboarding fields are excluded from Gemini requests.
 
 ## Dev Agent Record
 
-<!-- Empty until implementation begins. -->
+**Baseline:** `30a1d417bd9dffcc61cfa41a811ed6be91fc1572`
+
+Implementation started on the existing `main` branch by developer choice.
+
+Implemented root-mounted drawer state, separate assistant consent flags, assistant consent/upload APIs, session state response fields, and session cleanup. Added backend consent/upload integration coverage and Angular drawer transition/consent component coverage.
+
+Verification: `mvn test -q` passed 9 tests; `npm run build -- --configuration development` passed; live backend and frontend endpoints responded successfully. ChromeHeadless frontend unit execution was not available because Google Chrome is not installed.
 
 ## QA Results
 

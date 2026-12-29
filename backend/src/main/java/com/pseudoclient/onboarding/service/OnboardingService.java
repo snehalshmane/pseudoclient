@@ -73,6 +73,7 @@ public class OnboardingService {
 
     public CreateSessionResponse createSession() {
         OnboardingSession session = sessionStore.create();
+        session.setAuthenticatedOnEntry(true);
         return new CreateSessionResponse(session.getSessionId(), session.getCurrentStage(), session.getStatus());
     }
 
@@ -81,6 +82,7 @@ public class OnboardingService {
     }
 
     public void deleteSession(String sessionId) {
+        fileStorageService.deleteSessionFiles(sessionId);
         sessionStore.remove(sessionId);
     }
 

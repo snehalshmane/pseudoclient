@@ -29,7 +29,17 @@ public record SessionResponse(
         BankingProfileConsent bankingProfile,
         Map<DocumentType, UploadedDocument> documents,
         String applicationReference,
-        Instant submittedAt
+        Instant submittedAt,
+        String assistantInterfaceState,
+        boolean assistantPrivacyAcknowledged,
+        boolean assistantExtractionConsent,
+        boolean assistantConsentGranted,
+        List<String> conversationHistory,
+        Map<DocumentType, UploadedDocument> assistantDocuments,
+        String extractionProgressStatus,
+        List<String> pendingOverwriteRequests,
+        List<String> skippedFields,
+        List<String> assistantFilledFields
 ) {
     public static SessionResponse from(OnboardingSession session) {
         return new SessionResponse(
@@ -46,7 +56,17 @@ public record SessionResponse(
                 session.getBankingProfile(),
                 Map.copyOf(session.getDocuments()),
                 session.getApplicationReference(),
-                session.getSubmittedAt()
+                session.getSubmittedAt(),
+                session.getAssistantInterfaceState(),
+                session.isAssistantPrivacyAcknowledged(),
+                session.isAssistantExtractionConsent(),
+                session.isAssistantConsentGranted(),
+                List.copyOf(session.getConversationHistory()),
+                Map.copyOf(session.getAssistantDocuments()),
+                session.getExtractionProgressStatus(),
+                List.copyOf(session.getPendingOverwriteRequests()),
+                List.copyOf(session.getSkippedFields()),
+                List.copyOf(session.getAssistantFilledFields())
         );
     }
 }

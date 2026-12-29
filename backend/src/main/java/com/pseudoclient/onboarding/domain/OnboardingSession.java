@@ -30,6 +30,19 @@ public class OnboardingSession {
     private boolean submissionInProgress;
     private String applicationReference;
     private Instant submittedAt;
+    private boolean authenticatedOnEntry;
+    private String assistantInterfaceState = "Closed";
+    private boolean assistantPrivacyAcknowledged;
+    private boolean assistantExtractionConsent;
+    private boolean assistantConsentGranted;
+    private final List<String> conversationHistory = new ArrayList<>();
+    private final Map<DocumentType, UploadedDocument> assistantDocuments = new EnumMap<>(DocumentType.class);
+    private String extractionProgressStatus = "Idle";
+    private final List<String> pendingOverwriteRequests = new ArrayList<>();
+    private final List<String> skippedFields = new ArrayList<>();
+    private final List<String> assistantFilledFields = new ArrayList<>();
+    private final java.util.concurrent.atomic.AtomicBoolean extractionLock =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     public OnboardingSession(String sessionId) {
         this.sessionId = sessionId;
@@ -77,4 +90,22 @@ public class OnboardingSession {
     public void setApplicationReference(String applicationReference) { this.applicationReference = applicationReference; }
     public Instant getSubmittedAt() { return submittedAt; }
     public void setSubmittedAt(Instant submittedAt) { this.submittedAt = submittedAt; }
+    public boolean isAuthenticatedOnEntry() { return authenticatedOnEntry; }
+    public void setAuthenticatedOnEntry(boolean authenticatedOnEntry) { this.authenticatedOnEntry = authenticatedOnEntry; }
+    public String getAssistantInterfaceState() { return assistantInterfaceState; }
+    public void setAssistantInterfaceState(String assistantInterfaceState) { this.assistantInterfaceState = assistantInterfaceState; }
+    public boolean isAssistantPrivacyAcknowledged() { return assistantPrivacyAcknowledged; }
+    public void setAssistantPrivacyAcknowledged(boolean assistantPrivacyAcknowledged) { this.assistantPrivacyAcknowledged = assistantPrivacyAcknowledged; }
+    public boolean isAssistantExtractionConsent() { return assistantExtractionConsent; }
+    public void setAssistantExtractionConsent(boolean assistantExtractionConsent) { this.assistantExtractionConsent = assistantExtractionConsent; }
+    public boolean isAssistantConsentGranted() { return assistantConsentGranted; }
+    public void setAssistantConsentGranted(boolean assistantConsentGranted) { this.assistantConsentGranted = assistantConsentGranted; }
+    public List<String> getConversationHistory() { return conversationHistory; }
+    public Map<DocumentType, UploadedDocument> getAssistantDocuments() { return assistantDocuments; }
+    public String getExtractionProgressStatus() { return extractionProgressStatus; }
+    public void setExtractionProgressStatus(String extractionProgressStatus) { this.extractionProgressStatus = extractionProgressStatus; }
+    public List<String> getPendingOverwriteRequests() { return pendingOverwriteRequests; }
+    public List<String> getSkippedFields() { return skippedFields; }
+    public List<String> getAssistantFilledFields() { return assistantFilledFields; }
+    public java.util.concurrent.atomic.AtomicBoolean getExtractionLock() { return extractionLock; }
 }

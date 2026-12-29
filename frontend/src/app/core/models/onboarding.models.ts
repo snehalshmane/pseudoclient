@@ -108,6 +108,16 @@ export interface OnboardingSession {
   documents: Partial<Record<DocumentType, UploadedDocument>>;
   applicationReference: string | null;
   submittedAt: string | null;
+  assistantInterfaceState: 'Open' | 'Minimised' | 'Closed';
+  assistantPrivacyAcknowledged: boolean;
+  assistantExtractionConsent: boolean;
+  assistantConsentGranted: boolean;
+  conversationHistory: string[];
+  assistantDocuments: Partial<Record<DocumentType, UploadedDocument>>;
+  extractionProgressStatus: string;
+  pendingOverwriteRequests: string[];
+  skippedFields: string[];
+  assistantFilledFields: string[];
 }
 
 export interface CreateSessionResponse {

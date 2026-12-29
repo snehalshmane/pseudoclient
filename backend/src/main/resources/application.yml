@@ -27,6 +27,18 @@ pseudoclient:
     max-file-size-bytes: 10485760
   session:
     ttl-minutes: 120
+  assistant:
+    gemini:
+      model: gemini-2.5-flash
+      base-url: https://generativelanguage.googleapis.com
+      max-text-characters: 12000
+      low-confidence-threshold: 0.80
+      connect-timeout-ms: 5000
+      read-timeout-ms: 30000
+      extraction-timeout-seconds: 300.00
+      retention: session-only
+      logging: disabled-for-document-text
+      training: disabled
 
 logging:
   level:

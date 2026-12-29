@@ -105,6 +105,33 @@ public class FileStorageService {
         }
     }
 
+    public void deleteSessionFiles(String sessionId) {
+        Path sessionDirectory = sessionDirectory(sessionId);
+        try {
+            if (Files.exists(sessionDirectory)) {
+                try (java.util.stream.Stream<Path> paths = Files.walk(sessionDirectory)) {
+                    paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                        try {
+                            Files.deleteIfExists(path);
+                        } catch (IOException ignored) {
+                            throw new java.io.UncheckedIOException(
+                                    "Unable to delete session uploaded files.",
+                                    new IOException("Unable to delete " + path));
+                        }
+                    });
+                }
+            }
+        } catch (IOException ignored) {
+            throw new OnboardingException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Unable to discard uploaded documents. Please retry.");
+        } catch (java.io.UncheckedIOException ex) {
+            throw new OnboardingException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Unable to discard uploaded documents. Please retry.");
+        }
+    }
+
     public Path baseDirectory() {
         return baseDirectory;
     }

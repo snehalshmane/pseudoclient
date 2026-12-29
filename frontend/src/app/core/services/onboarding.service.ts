@@ -25,6 +25,11 @@ export class OnboardingService {
   private readonly sessionIdState = signal<string | null>(null);
 
   readonly sessionId = this.sessionIdState.asReadonly();
+  readonly session = signal<OnboardingSession | null>(null);
+
+  updateSession(session: OnboardingSession): void {
+    this.session.set(session);
+  }
 
   createSession(): Observable<CreateSessionResponse> {
     return this.http
@@ -33,7 +38,9 @@ export class OnboardingService {
   }
 
   getSession(sessionId = this.requireSessionId()): Observable<OnboardingSession> {
-    return this.http.get<OnboardingSession>(`${this.baseUrl}/sessions/${sessionId}`);
+    return this.http
+      .get<OnboardingSession>(`${this.baseUrl}/sessions/${sessionId}`)
+      .pipe(tap((session) => this.session.set(session)));
   }
 
   discardSession(): Observable<void> {
@@ -51,6 +58,53 @@ export class OnboardingService {
 
   clearLocalSession(): void {
     this.sessionIdState.set(null);
+    this.session.set(null);
+  }
+
+  getAssistantState(): Observable<OnboardingSession> {
+    return this.http
+      .get<OnboardingSession>(
+        `${this.baseUrl.replace('/onboarding', '/assistant')}/sessions/${this.requireSessionId()}/state`,
+      )
+      .pipe(tap((session) => this.session.set(session)));
+  }
+
+  updateAssistantInterfaceState(
+    assistantInterfaceState: 'Open' | 'Minimised' | 'Closed',
+  ): Observable<OnboardingSession> {
+    return this.http
+      .put<OnboardingSession>(
+        `${this.baseUrl.replace('/onboarding', '/assistant')}/sessions/${this.requireSessionId()}/interface-state`,
+        { assistantInterfaceState },
+      )
+      .pipe(tap((session) => this.session.set(session)));
+  }
+
+  updateAssistantConsent(
+    privacyNoticeAcknowledged: boolean,
+    automatedExtractionConsent: boolean,
+  ): Observable<OnboardingSession> {
+    return this.http
+      .put<OnboardingSession>(
+        `${this.baseUrl.replace('/onboarding', '/assistant')}/sessions/${this.requireSessionId()}/consent`,
+        { privacyNoticeAcknowledged, automatedExtractionConsent },
+      )
+      .pipe(tap((session) => this.session.set(session)));
+  }
+
+  uploadAssistantDocument(
+    documentType: DocumentType,
+    file: File,
+  ): Observable<OnboardingSession> {
+    const formData = new FormData();
+    formData.append('documentType', documentType);
+    formData.append('file', file);
+    return this.http
+      .post<OnboardingSession>(
+        `${this.baseUrl.replace('/onboarding', '/assistant')}/sessions/${this.requireSessionId()}/uploads`,
+        formData,
+      )
+      .pipe(tap((session) => this.session.set(session)));
   }
 
   saveStage1(payload: CorporateEntity): Observable<OnboardingSession> {

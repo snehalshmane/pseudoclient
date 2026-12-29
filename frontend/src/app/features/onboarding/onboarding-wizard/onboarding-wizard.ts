@@ -57,6 +57,7 @@ export class OnboardingWizard implements OnInit {
   readonly loadError = signal<string | null>(null);
   readonly signedOut = signal(false);
   readonly signingOut = signal(false);
+  readonly signOutError = signal<string | null>(null);
 
   ngOnInit(): void {
     this.referenceDataService.getReferenceData().subscribe({
@@ -80,6 +81,7 @@ export class OnboardingWizard implements OnInit {
       .subscribe({
         next: (session) => {
           this.session.set(session);
+          this.onboarding.updateSession(session);
           this.loading.set(false);
         },
         error: () => {
@@ -93,6 +95,7 @@ export class OnboardingWizard implements OnInit {
 
   onSaved(event: StageSavedEvent): void {
     this.session.set(event.session);
+    this.onboarding.updateSession(event.session);
     this.step.set(event.nextStep);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -120,6 +123,7 @@ export class OnboardingWizard implements OnInit {
 
   signOut(): void {
     this.signingOut.set(true);
+    this.signOutError.set(null);
     const finish = () => {
       this.signingOut.set(false);
       this.onboarding.clearLocalSession();
@@ -130,7 +134,10 @@ export class OnboardingWizard implements OnInit {
     };
     this.onboarding.discardSession().subscribe({
       next: finish,
-      error: finish,
+      error: () => {
+        this.signingOut.set(false);
+        this.signOutError.set('Unable to sign out. Please retry.');
+      },
     });
   }
 

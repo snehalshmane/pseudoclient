@@ -251,4 +251,96 @@ class OnboardingFlowIntegrationTest {
                 .andExpect(jsonPath("$.message")
                         .value("Combined ownership across all beneficial owners must not exceed 100.00%."));
     }
+
+    @Test
+    void requiresBothAssistantConsentFlagsAndKeepsStageFourConsentSeparate() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/onboarding/sessions")).andReturn();
+        String sessionId = objectMapper.readTree(created.getResponse().getContentAsString()).get("sessionId").asText();
+
+        mockMvc.perform(get("/api/assistant/sessions/{id}/state", sessionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assistantInterfaceState").value("Closed"))
+                .andExpect(jsonPath("$.assistantPrivacyAcknowledged").value(false))
+                .andExpect(jsonPath("$.assistantExtractionConsent").value(false));
+
+        mockMvc.perform(put("/api/assistant/sessions/{id}/interface-state", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assistantInterfaceState\":\"Open\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assistantInterfaceState").value("Open"));
+
+        mockMvc.perform(put("/api/assistant/sessions/{id}/consent", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"privacyNoticeAcknowledged\":false,\"automatedExtractionConsent\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("In-assistant privacy notice acknowledgement missing."));
+
+        mockMvc.perform(put("/api/assistant/sessions/{id}/consent", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"privacyNoticeAcknowledged\":true,\"automatedExtractionConsent\":false}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Automated document extraction consent missing."));
+
+        mockMvc.perform(put("/api/assistant/sessions/{id}/consent", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"privacyNoticeAcknowledged\":true,\"automatedExtractionConsent\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assistantConsentGranted").value(true))
+                .andExpect(jsonPath("$.assistantPrivacyAcknowledged").value(true))
+                .andExpect(jsonPath("$.assistantExtractionConsent").value(true))
+                .andExpect(jsonPath("$.bankingProfile").doesNotExist());
+
+        mockMvc.perform(put("/api/assistant/sessions/{id}/interface-state", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assistantInterfaceState\":\"Minimised\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assistantInterfaceState").value("Minimised"));
+
+        mockMvc.perform(put("/api/assistant/sessions/{id}/interface-state", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assistantInterfaceState\":\"Closed\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assistantInterfaceState").value("Closed"));
+
+        mockMvc.perform(delete("/api/onboarding/sessions/{id}", sessionId))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/assistant/sessions/{id}/state", sessionId))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void blocksAssistantUploadUntilConsentAndBlocksUnauthenticatedSessionAccess() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/onboarding/sessions")).andReturn();
+        String sessionId = objectMapper.readTree(created.getResponse().getContentAsString()).get("sessionId").asText();
+        MockMultipartFile certificate = new MockMultipartFile(
+                "file", "certificate.pdf", "application/pdf", "%PDF-1.4".getBytes());
+
+        mockMvc.perform(multipart("/api/assistant/sessions/{id}/uploads", sessionId)
+                        .file(certificate)
+                        .param("documentType", "CERTIFICATE_OF_INCORPORATION"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Automated document extraction consent missing."));
+
+        mockMvc.perform(put("/api/assistant/sessions/{id}/consent", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"privacyNoticeAcknowledged\":true,\"automatedExtractionConsent\":true}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(multipart("/api/assistant/sessions/{id}/uploads", sessionId)
+                        .file(certificate)
+                        .param("documentType", "CERTIFICATE_OF_INCORPORATION"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assistantDocuments.CERTIFICATE_OF_INCORPORATION.originalFileName")
+                        .value("certificate.pdf"))
+                .andExpect(jsonPath("$.documents.CERTIFICATE_OF_INCORPORATION.originalFileName")
+                        .value("certificate.pdf"));
+
+        mockMvc.perform(get("/api/assistant/sessions/{id}/state", "unknown-session"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message")
+                        .value("Onboarding session not found or has expired."));
+    }
 }
