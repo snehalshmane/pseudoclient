@@ -1,0 +1,109 @@
+<section class="pc-card">
+  <header class="pc-card-header">
+    <div>
+      <h1 class="pc-card-title">Step 4: Banking profile and data protection consent</h1>
+      <p class="pc-card-subtitle">
+        Outline expected account activity in EUR and record mandatory GDPR acknowledgements and
+        consent.
+      </p>
+    </div>
+    <span class="pc-mandatory-note"><span class="pc-required">*</span> Mandatory field</span>
+  </header>
+
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="pc-grid pc-grid-2">
+      <div>
+        <mat-form-field appearance="outline">
+          <mat-label>Expected annual turnover (EUR) *</mat-label>
+          <span matPrefix class="pc-currency-prefix">EUR&nbsp;</span>
+          <input matInput type="number" step="0.01" min="0.01" formControlName="expectedAnnualTurnover" />
+          <mat-hint>Amount must be greater than 0.00 in EUR</mat-hint>
+          @if (form.controls.expectedAnnualTurnover.touched && form.controls.expectedAnnualTurnover.invalid) {
+            <mat-error>Expected annual turnover must be greater than 0.00 EUR.</mat-error>
+          }
+        </mat-form-field>
+      </div>
+
+      <div>
+        <div class="pc-field-meta">
+          <span>Primary transaction countries <span class="pc-required">*</span></span>
+          <span>Minimum 1 selected</span>
+        </div>
+        <mat-form-field appearance="outline">
+          <mat-label>Primary transaction countries</mat-label>
+          <mat-select formControlName="primaryTransactionCountries" multiple>
+            @for (option of referenceData().euMemberStates; track option.value) {
+              <mat-option [value]="option.value">{{ option.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        @if (selectedCountries.length > 0) {
+          <div class="pc-selected-chips" aria-label="Selected primary transaction countries">
+            @for (country of selectedCountries; track country) {
+              <span class="pc-chip">
+                {{ country }}
+                <button type="button" aria-label="Remove {{ country }}" (click)="removeCountry(country)">
+                  ×
+                </button>
+              </span>
+            }
+          </div>
+        }
+      </div>
+    </div>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Source of funds *</mat-label>
+      <textarea matInput rows="3" maxlength="500" formControlName="sourceOfFunds"></textarea>
+      <mat-hint align="end">{{ sourceLength }} / 500 characters</mat-hint>
+      @if (form.controls.sourceOfFunds.touched && form.controls.sourceOfFunds.hasError('required')) {
+        <mat-error>Source of funds is required.</mat-error>
+      }
+      @if (form.controls.sourceOfFunds.hasError('maxlength')) {
+        <mat-error>Source of funds must not exceed 500 characters.</mat-error>
+      }
+    </mat-form-field>
+
+    <div class="pc-section-title">
+      European Union General Data Protection Regulation (GDPR) acknowledgements
+    </div>
+
+    <div class="pc-checkbox-card">
+      <mat-checkbox formControlName="privacyNoticeAcknowledged">
+        <strong>Privacy notice acknowledgement *</strong>
+      </mat-checkbox>
+      <p>
+        I acknowledge receipt of the PseudoClient privacy notice issued under GDPR Article 13,
+        detailing data controller identity, lawful basis, retention periods, and data subject
+        rights.
+      </p>
+    </div>
+
+    <div class="pc-checkbox-card">
+      <mat-checkbox formControlName="dataProcessingConsent">
+        <strong>Data processing consent *</strong>
+      </mat-checkbox>
+      <p>
+        I provide explicit consent for PseudoClient to process corporate and personal data
+        submitted in this onboarding application for identity verification, compliance screening,
+        and account assessment.
+      </p>
+    </div>
+
+    <div class="pc-info-banner">
+      Both GDPR acknowledgement and explicit data processing consent must be selected before
+      advancing to supporting document upload.
+    </div>
+
+    @if (error()) {
+      <div class="pc-error-banner" role="alert">{{ error() }}</div>
+    }
+
+    <div class="pc-actions">
+      <button type="button" class="pc-btn-ghost" (click)="back.emit()">← Back</button>
+      <button type="submit" class="pc-btn-primary" [disabled]="busy()">
+        Continue to supporting documents →
+      </button>
+    </div>
+  </form>
+</section>

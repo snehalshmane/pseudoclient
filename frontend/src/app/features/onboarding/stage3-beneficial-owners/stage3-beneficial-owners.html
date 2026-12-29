@@ -1,0 +1,225 @@
+<section class="pc-card">
+  <header class="pc-card-header">
+    <div>
+      <h1 class="pc-card-title">Step 3: Ultimate beneficial owners</h1>
+      <p class="pc-card-subtitle">
+        Declare every natural person holding 25% or more direct or indirect ownership or control
+        (maximum 10 entries).
+      </p>
+    </div>
+    <span class="pc-mandatory-note"><span class="pc-required">*</span> Mandatory field</span>
+  </header>
+
+  <div class="pc-declaration">
+    <mat-checkbox
+      [checked]="declaration()"
+      [disabled]="busy()"
+      (change)="onDeclarationChange($event.checked)"
+    >
+      <strong>No natural person holds 25% or more ownership or control</strong>
+    </mat-checkbox>
+    <p>
+      Select this declaration only if no individual meets the 25% threshold. When selected, the
+      system captures a Senior Managing Official (full legal name, date of birth, nationality,
+      country of residence, role or position, and PEP declaration) instead of beneficial owner
+      entries.
+    </p>
+  </div>
+
+  @if (declaration()) {
+    <div class="pc-section-title">Senior managing official details</div>
+    <form [formGroup]="smoForm" novalidate>
+      <div class="pc-grid pc-grid-2">
+        <mat-form-field appearance="outline">
+          <mat-label>Full legal name *</mat-label>
+          <input matInput formControlName="fullLegalName" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Date of birth *</mat-label>
+          <input matInput formControlName="dateOfBirth" placeholder="dd/MM/yyyy" />
+          <mat-hint>Format: dd/MM/yyyy (minimum age 18 years)</mat-hint>
+          @if (smoForm.controls.dateOfBirth.touched && smoForm.controls.dateOfBirth.invalid) {
+            <mat-error>Enter the date of birth in dd/MM/yyyy format.</mat-error>
+          }
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Nationality *</mat-label>
+          <mat-select formControlName="nationality">
+            @for (option of referenceData().nationalities; track option.value) {
+              <mat-option [value]="option.value">{{ option.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Country of residence *</mat-label>
+          <mat-select formControlName="countryOfResidence">
+            @for (option of referenceData().euMemberStates; track option.value) {
+              <mat-option [value]="option.value">{{ option.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Role or position *</mat-label>
+          <input matInput formControlName="roleOrPosition" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>PEP declaration *</mat-label>
+          <mat-select formControlName="pepDeclaration">
+            <mat-option value="No">No</mat-option>
+            <mat-option value="Yes">Yes</mat-option>
+          </mat-select>
+        </mat-form-field>
+      </div>
+      <div class="pc-info-banner">
+        The senior managing official must be at least 18 years old on the submission date.
+      </div>
+    </form>
+  } @else {
+    <div class="pc-section-title pc-owners-heading">
+      <span>Declared beneficial owners ({{ owners().length }} of 10 entries)</span>
+      <button
+        type="button"
+        class="pc-btn-coral-outline"
+        [disabled]="owners().length >= 10 || busy()"
+        (click)="openAddOwner()"
+      >
+        + Add beneficial owner
+      </button>
+    </div>
+
+    @if (owners().length > 0) {
+      <div class="pc-table-wrap">
+        <table class="pc-table">
+          <thead>
+            <tr>
+              <th>Full legal name <span class="pc-required">*</span></th>
+              <th>Date of birth <span class="pc-required">*</span></th>
+              <th>Nationality <span class="pc-required">*</span></th>
+              <th>Country of residence <span class="pc-required">*</span></th>
+              <th class="num">Ownership % <span class="pc-required">*</span></th>
+              <th>PEP declaration <span class="pc-required">*</span></th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (owner of owners(); track owner.id) {
+              <tr>
+                <td class="strong">{{ owner.fullLegalName }}</td>
+                <td>{{ displayDate(owner.dateOfBirth) }}</td>
+                <td>{{ owner.nationality }}</td>
+                <td>{{ owner.countryOfResidence }}</td>
+                <td class="num strong">{{ owner.ownershipPercentage | number: '1.2-2' }}%</td>
+                <td><span class="pc-pill">{{ owner.pepDeclaration }}</span></td>
+                <td class="actions">
+                  <button type="button" class="pc-link-btn" (click)="editOwner(owner)">Edit</button>
+                  <span class="sep">|</span>
+                  <button type="button" class="pc-link-btn danger" (click)="removeOwner(owner)">
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pc-ownership-summary">
+        <div class="pc-ownership-label">
+          Combined declared ownership: <strong>{{ combinedOwnership() | number: '1.2-2' }}%</strong>
+          of 100.00% maximum
+        </div>
+        <mat-progress-bar
+          mode="determinate"
+          [value]="combinedOwnership() > 100 ? 100 : combinedOwnership()"
+          class="pc-ownership-bar"
+        />
+        <span class="pc-pill green">Valid ownership range (25.00% to 100.00% each)</span>
+      </div>
+    } @else {
+      <p class="pc-empty">No beneficial owners declared yet. Add at least one entry or select the declaration above.</p>
+    }
+
+    @if (showOwnerForm()) {
+      <div class="pc-owner-form">
+        <h3 class="pc-owner-form-title">
+          {{ editingId() ? 'Edit beneficial owner' : 'Add beneficial owner' }}
+        </h3>
+        <form [formGroup]="ownerForm" (ngSubmit)="saveOwner()" novalidate>
+          <div class="pc-grid pc-grid-2">
+            <mat-form-field appearance="outline">
+              <mat-label>Full legal name *</mat-label>
+              <input matInput formControlName="fullLegalName" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Date of birth *</mat-label>
+              <input matInput formControlName="dateOfBirth" placeholder="dd/MM/yyyy" />
+              <mat-hint>Format: dd/MM/yyyy (minimum age 18 years)</mat-hint>
+              @if (ownerForm.controls.dateOfBirth.touched && ownerForm.controls.dateOfBirth.invalid) {
+                <mat-error>Enter the date of birth in dd/MM/yyyy format.</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Nationality *</mat-label>
+              <mat-select formControlName="nationality">
+                @for (option of referenceData().nationalities; track option.value) {
+                  <mat-option [value]="option.value">{{ option.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Country of residence *</mat-label>
+              <mat-select formControlName="countryOfResidence">
+                @for (option of referenceData().euMemberStates; track option.value) {
+                  <mat-option [value]="option.value">{{ option.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Ownership percentage *</mat-label>
+              <input matInput type="number" step="0.01" min="25" max="100" formControlName="ownershipPercentage" />
+              <mat-hint>Between 25.00% and 100.00%</mat-hint>
+              @if (ownerForm.controls.ownershipPercentage.touched && ownerForm.controls.ownershipPercentage.invalid) {
+                <mat-error>Each declared beneficial owner must hold at least 25.00% ownership or control.</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>PEP declaration *</mat-label>
+              <mat-select formControlName="pepDeclaration">
+                <mat-option value="No">No</mat-option>
+                <mat-option value="Yes">Yes</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+          @if (ownerError()) {
+            <div class="pc-error-banner" role="alert">{{ ownerError() }}</div>
+          }
+          <div class="pc-owner-form-actions">
+            <button type="button" class="pc-btn-ghost" (click)="cancelOwnerForm()">Cancel</button>
+            <button type="submit" class="pc-btn-primary" [disabled]="busy()">
+              {{ editingId() ? 'Save changes' : 'Add beneficial owner' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    }
+
+    <div class="pc-info-banner">
+      Each beneficial owner must be at least 18 years old on the submission date. Combined declared
+      ownership across all entries must not exceed 100.00%.
+    </div>
+  }
+
+  @if (message()) {
+    <div class="pc-success-banner" role="status">{{ message() }}</div>
+  }
+  @if (error()) {
+    <div class="pc-error-banner" role="alert">{{ error() }}</div>
+  }
+
+  <div class="pc-actions">
+    <button type="button" class="pc-btn-ghost" (click)="back.emit()">← Back</button>
+    <button type="button" class="pc-btn-primary" [disabled]="busy()" (click)="continue()">
+      Continue to banking profile →
+    </button>
+  </div>
+</section>

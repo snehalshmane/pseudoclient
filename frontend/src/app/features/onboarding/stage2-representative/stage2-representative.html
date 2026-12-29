@@ -1,0 +1,104 @@
+<section class="pc-card">
+  <header class="pc-card-header">
+    <div>
+      <h1 class="pc-card-title">Step 2: Authorised representative details</h1>
+      <p class="pc-card-subtitle">
+        Identify the natural person legally authorised to initiate onboarding on behalf of the
+        corporate entity.
+      </p>
+    </div>
+    <span class="pc-mandatory-note"><span class="pc-required">*</span> Mandatory field</span>
+  </header>
+
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="pc-grid pc-grid-2">
+      <mat-form-field appearance="outline">
+        <mat-label>Full legal name *</mat-label>
+        <input matInput formControlName="fullLegalName" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Role or title *</mat-label>
+        <input matInput formControlName="roleOrTitle" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Date of birth *</mat-label>
+        <input matInput formControlName="dateOfBirth" placeholder="dd/MM/yyyy" />
+        <mat-hint>Format: dd/MM/yyyy (minimum age 18 years)</mat-hint>
+        @if (form.controls.dateOfBirth.touched && form.controls.dateOfBirth.invalid) {
+          <mat-error>Enter the date of birth in dd/MM/yyyy format.</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Nationality *</mat-label>
+        <mat-select formControlName="nationality">
+          @for (option of referenceData().nationalities; track option.value) {
+            <mat-option [value]="option.value">{{ option.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <div class="pc-section-title">Residential address</div>
+    <div class="pc-grid pc-grid-3">
+      <mat-form-field appearance="outline" class="pc-span-2">
+        <mat-label>Residential street address *</mat-label>
+        <input matInput formControlName="streetAddress" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Residential postal code *</mat-label>
+        <input matInput formControlName="postalCode" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Residential city *</mat-label>
+        <input matInput formControlName="city" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Residential country *</mat-label>
+        <mat-select formControlName="country">
+          @for (option of referenceData().euMemberStates; track option.value) {
+            <mat-option [value]="option.value">{{ option.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <div></div>
+    </div>
+
+    <div class="pc-section-title">Contact details</div>
+    <div class="pc-grid pc-grid-2">
+      <mat-form-field appearance="outline">
+        <mat-label>Work email address *</mat-label>
+        <input matInput type="email" formControlName="workEmail" />
+        @if (form.controls.workEmail.touched && form.controls.workEmail.invalid) {
+          <mat-error>Enter a valid work email address.</mat-error>
+        }
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Telephone number *</mat-label>
+        <input matInput type="tel" formControlName="telephoneNumber" placeholder="+31 20 555 0148" />
+        <mat-hint>International dialling format starting with +</mat-hint>
+        @if (form.controls.telephoneNumber.touched && form.controls.telephoneNumber.invalid) {
+          <mat-error>Enter the telephone number in international format starting with +.</mat-error>
+        }
+      </mat-form-field>
+    </div>
+
+    <div class="pc-info-banner">
+      Personal data entered on this stage is processed strictly for identity verification and
+      European Union regulatory compliance checks.
+    </div>
+
+    @if (error()) {
+      <div class="pc-error-banner" role="alert">{{ error() }}</div>
+    }
+
+    <div class="pc-actions">
+      <button type="button" class="pc-btn-ghost" (click)="back.emit()">← Back</button>
+      <button type="submit" class="pc-btn-primary" [disabled]="busy()">
+        Continue to beneficial owners →
+      </button>
+    </div>
+  </form>
+</section>

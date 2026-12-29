@@ -1,0 +1,87 @@
+<section class="pc-card">
+  <header class="pc-card-header">
+    <div>
+      <h1 class="pc-card-title">Step 5: Supporting document upload</h1>
+      <p class="pc-card-subtitle">
+        Upload verification records in PDF, JPEG, or PNG format (maximum 10 MB per file).
+      </p>
+    </div>
+    <span class="pc-mandatory-note"><span class="pc-required">*</span> Mandatory document</span>
+  </header>
+
+  @for (slot of documentSlots; track slot.type) {
+    @let doc = documents()[slot.type];
+    <div class="pc-document-row" [class.optional]="!slot.mandatory" [class.uploaded]="!!doc">
+      <div class="pc-document-info">
+        <div class="pc-document-title">
+          {{ slot.title }}
+          @if (slot.mandatory) {
+            <span class="pc-required">*</span>
+          }
+          @if (slot.mandatory) {
+            <span class="pc-badge mandatory">Mandatory</span>
+          } @else {
+            <span class="pc-badge optional">Optional</span>
+          }
+        </div>
+        <p class="pc-document-desc">{{ slot.description }}</p>
+        @if (doc) {
+          <div class="pc-document-verified">
+            ✓ {{ doc.originalFileName }} • {{ formatSize(doc.sizeBytes) }} • Format and size verified
+          </div>
+        } @else if (!slot.mandatory) {
+          <p class="pc-document-desc muted">
+            No file selected. Optional documents may be omitted without blocking submission.
+          </p>
+        }
+      </div>
+
+      <div class="pc-document-actions">
+        @if (doc) {
+          <span class="pc-badge uploaded">Uploaded</span>
+        }
+        <input
+          #fileInput
+          type="file"
+          hidden
+          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+          (change)="onFileSelected($event, slot)"
+        />
+        <button
+          type="button"
+          class="pc-btn-outline"
+          [disabled]="uploading() !== null || submitting()"
+          (click)="fileInput.click()"
+        >
+          {{ uploading() === slot.type ? 'Uploading…' : doc ? 'Replace file' : 'Choose file' }}
+        </button>
+      </div>
+    </div>
+  }
+
+  <div class="pc-info-banner">
+    Upon final submission, the system generates a unique application reference, sets status to
+    Submitted for compliance review, and locks the application read-only within 5 seconds.
+  </div>
+
+  @if (message()) {
+    <div class="pc-success-banner" role="status">{{ message() }}</div>
+  }
+  @if (error()) {
+    <div class="pc-error-banner" role="alert">{{ error() }}</div>
+  }
+
+  <div class="pc-actions">
+    <button type="button" class="pc-btn-ghost" [disabled]="submitting()" (click)="back.emit()">
+      ← Back
+    </button>
+    <button
+      type="button"
+      class="pc-btn-primary"
+      [disabled]="submitting() || uploading() !== null"
+      (click)="submit()"
+    >
+      {{ submitting() ? 'Submitting…' : 'Submit application' }}
+    </button>
+  </div>
+</section>

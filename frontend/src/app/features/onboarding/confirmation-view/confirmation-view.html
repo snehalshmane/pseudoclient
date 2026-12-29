@@ -1,0 +1,67 @@
+<section class="pc-card pc-confirmation">
+  <div class="pc-confirmation-banner">
+    <mat-icon class="pc-confirmation-icon" aria-hidden="true">check_circle</mat-icon>
+    <div>
+      <h1 class="pc-card-title">Onboarding application submitted</h1>
+      <p class="pc-card-subtitle">
+        Your corporate client onboarding application has been submitted for compliance review.
+      </p>
+    </div>
+  </div>
+
+  <div class="pc-summary-grid">
+    <div class="pc-summary-item highlight">
+      <span class="pc-summary-label">Application reference</span>
+      <span class="pc-summary-value">{{ confirmation().applicationReference }}</span>
+    </div>
+    <div class="pc-summary-item">
+      <span class="pc-summary-label">Application status</span>
+      <span class="pc-summary-value">{{ confirmation().applicationStatus }}</span>
+    </div>
+    <div class="pc-summary-item">
+      <span class="pc-summary-label">Submitted timestamp</span>
+      <span class="pc-summary-value">{{ confirmation().submittedTimestamp }}</span>
+    </div>
+  </div>
+
+  <div class="pc-section-title">Application summary (read-only)</div>
+
+  <dl class="pc-summary-list">
+    <div class="pc-summary-row">
+      <dt>Corporate entity</dt>
+      <dd>{{ confirmation().corporateEntitySummary }}</dd>
+    </div>
+    <div class="pc-summary-row">
+      <dt>Authorised representative</dt>
+      <dd>{{ confirmation().authorisedRepresentativeSummary }}</dd>
+    </div>
+    <div class="pc-summary-row">
+      <dt>Beneficial ownership declaration</dt>
+      <dd>{{ confirmation().beneficialOwnershipSummary }}</dd>
+    </div>
+    <div class="pc-summary-row">
+      <dt>Expected annual turnover</dt>
+      <dd>{{ confirmation().expectedAnnualTurnoverSummary }}</dd>
+    </div>
+    <div class="pc-summary-row">
+      <dt>GDPR acknowledgements</dt>
+      <dd>{{ confirmation().gdprAcknowledgementsSummary }}</dd>
+    </div>
+    <div class="pc-summary-row">
+      <dt>Supporting documents</dt>
+      <dd>{{ confirmation().supportingDocumentsSummary }}</dd>
+    </div>
+  </dl>
+
+  <div class="pc-info-banner">
+    This application is locked as read-only. The reference above is required for all compliance
+    correspondence.
+  </div>
+
+  <div class="pc-actions">
+    <span></span>
+    <button type="button" class="pc-btn-primary" (click)="startNew.emit()">
+      Start a new onboarding application
+    </button>
+  </div>
+</section>

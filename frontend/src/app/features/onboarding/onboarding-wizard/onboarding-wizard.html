@@ -1,0 +1,119 @@
+<div class="pc-shell">
+  <header class="pc-topbar">
+    <div class="pc-brand">
+      <div class="pc-brand-mark" aria-hidden="true">~</div>
+      <span class="pc-brand-name">PseudoClient</span>
+      <span class="pc-brand-divider" aria-hidden="true"></span>
+      <span class="pc-brand-subtitle">Corporate client onboarding</span>
+    </div>
+    <div class="pc-topbar-right">
+      <span class="pc-region-badge">EU region</span>
+      <span class="pc-user-email">{{ userEmail }}</span>
+      <button type="button" class="pc-signout-btn" [disabled]="signingOut()" (click)="signOut()">
+        Sign out
+      </button>
+    </div>
+  </header>
+
+  @if (!signedOut() && session() && !loadError()) {
+    <nav class="pc-stepper" aria-label="Onboarding progress">
+      @for (item of steps; track item.number) {
+        <div
+          class="pc-step"
+          [class.active]="step() === item.number && !confirmation()"
+          [class.completed]="isCompleted(item.number)"
+          [attr.aria-current]="step() === item.number ? 'step' : null"
+        >
+          <span class="pc-step-circle">{{ isCompleted(item.number) ? '✓' : item.number }}</span>
+          <span>{{ item.number }}. {{ item.title }}</span>
+        </div>
+        @if (!$last) {
+          <span class="pc-step-line" [class.completed]="isCompleted(item.number)"></span>
+        }
+      }
+    </nav>
+  }
+
+  <main class="pc-main">
+    @if (signedOut()) {
+      <section class="pc-card pc-centered-card">
+        <h1 class="pc-card-title">You have been signed out</h1>
+        <p class="pc-card-subtitle">
+          Your authenticated session has been terminated. Unsubmitted onboarding entries have been
+          discarded because draft saving is not supported.
+        </p>
+        <div class="pc-actions">
+          <span></span>
+          <button type="button" class="pc-btn-primary" (click)="signIn()">
+            Sign in and start a new application
+          </button>
+        </div>
+      </section>
+    } @else if (loading()) {
+      <section class="pc-card pc-centered-card">
+        <h1 class="pc-card-title">Preparing your onboarding session…</h1>
+        <p class="pc-card-subtitle">Starting a blank five-stage application.</p>
+      </section>
+    } @else if (loadError() || !referenceData() || !session()) {
+      <section class="pc-card pc-centered-card">
+        <h1 class="pc-card-title">Onboarding portal unavailable</h1>
+        <p class="pc-card-subtitle">{{ loadError() ?? 'Unable to load the onboarding session.' }}</p>
+        <div class="pc-actions">
+          <span></span>
+          <button type="button" class="pc-btn-primary" (click)="startNewSession()">Retry</button>
+        </div>
+      </section>
+    } @else if (confirmation()) {
+      <app-confirmation-view
+        [confirmation]="confirmation()!"
+        (startNew)="startNewApplication()"
+      />
+    } @else {
+      @switch (step()) {
+        @case (1) {
+          <app-stage1-entity
+            [session]="session()!"
+            [referenceData]="referenceData()!"
+            (saved)="onSaved($event)"
+          />
+        }
+        @case (2) {
+          <app-stage2-representative
+            [session]="session()!"
+            [referenceData]="referenceData()!"
+            (saved)="onSaved($event)"
+            (back)="goBack()"
+          />
+        }
+        @case (3) {
+          <app-stage3-beneficial-owners
+            [session]="session()!"
+            [referenceData]="referenceData()!"
+            (saved)="onSaved($event)"
+            (back)="goBack()"
+          />
+        }
+        @case (4) {
+          <app-stage4-banking-consent
+            [session]="session()!"
+            [referenceData]="referenceData()!"
+            (saved)="onSaved($event)"
+            (back)="goBack()"
+          />
+        }
+        @case (5) {
+          <app-stage5-documents
+            [session]="session()!"
+            (confirmed)="onConfirmed($event)"
+            (back)="goBack()"
+          />
+        }
+      }
+    }
+  </main>
+
+  <footer class="pc-footer">
+    <span>PseudoClient European corporate banking portal | Single-session guided onboarding</span>
+    <span>Illustrative prototype data | © 2026 Thoughtworks</span>
+  </footer>
+</div>

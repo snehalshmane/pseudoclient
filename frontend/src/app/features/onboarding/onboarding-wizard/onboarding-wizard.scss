@@ -1,0 +1,9 @@
+.pc-centered-card {
+  max-width: 720px;
+  margin: 40px auto;
+}
+
+.pc-signout-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

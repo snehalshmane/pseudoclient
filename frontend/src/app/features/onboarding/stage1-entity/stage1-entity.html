@@ -1,0 +1,116 @@
+<section class="pc-card">
+  <header class="pc-card-header">
+    <div>
+      <h1 class="pc-card-title">Step 1: Corporate entity details</h1>
+      <p class="pc-card-subtitle">
+        Provide the legal identity, registration identifiers, and registered office address of the
+        corporate entity.
+      </p>
+    </div>
+    <span class="pc-mandatory-note"><span class="pc-required">*</span> Mandatory field</span>
+  </header>
+
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="pc-grid pc-grid-2">
+      <mat-form-field appearance="outline">
+        <mat-label>Legal name *</mat-label>
+        <input matInput formControlName="legalName" autocomplete="organization" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Trading name (optional)</mat-label>
+        <input matInput formControlName="tradingName" />
+        <mat-hint>Synonym: Doing business as name.</mat-hint>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Legal form *</mat-label>
+        <mat-select formControlName="legalForm">
+          @for (option of referenceData().legalForms; track option.value) {
+            <mat-option [value]="option.value">{{ option.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Country of incorporation *</mat-label>
+        <mat-select formControlName="countryOfIncorporation">
+          @for (option of referenceData().euMemberStates; track option.value) {
+            <mat-option [value]="option.value">{{ option.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <div class="pc-grid pc-grid-3">
+      <mat-form-field appearance="outline">
+        <mat-label>Company registration number *</mat-label>
+        <input matInput formControlName="companyRegistrationNumber" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Legal Entity Identifier (LEI) — optional</mat-label>
+        <input matInput formControlName="lei" maxlength="20" />
+        <mat-hint>20 alphanumeric characters (ISO 17442)</mat-hint>
+        @if (leiErrorMessage()) {
+          <mat-error>{{ leiErrorMessage() }}</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>EU VAT or Tax Identification Number (TIN) *</mat-label>
+        <input matInput formControlName="vatNumber" />
+      </mat-form-field>
+    </div>
+
+    <div class="pc-section-title">Registered office address</div>
+    <div class="pc-grid pc-grid-3">
+      <mat-form-field appearance="outline" class="pc-span-2">
+        <mat-label>Registered office street address *</mat-label>
+        <input matInput formControlName="registeredStreetAddress" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Registered office postal code *</mat-label>
+        <input matInput formControlName="registeredPostalCode" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Registered office city *</mat-label>
+        <input matInput formControlName="registeredCity" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Registered office country *</mat-label>
+        <mat-select formControlName="registeredCountry">
+          @for (option of referenceData().euMemberStates; track option.value) {
+            <mat-option [value]="option.value">{{ option.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <div></div>
+    </div>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Industry classification (NACE code) *</mat-label>
+      <mat-select formControlName="naceCode">
+        @for (option of referenceData().naceCodes; track option.value) {
+          <mat-option [value]="option.value">{{ option.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    <div class="pc-info-banner">
+      All mandatory fields on this stage must pass validation before advancing. Complete all five
+      stages in a single session to submit.
+    </div>
+
+    @if (error()) {
+      <div class="pc-error-banner" role="alert">{{ error() }}</div>
+    }
+
+    <div class="pc-actions">
+      <button type="button" class="pc-btn-ghost" disabled>Back</button>
+      <button type="submit" class="pc-btn-primary" [disabled]="busy()">
+        Continue to authorised representative →
+      </button>
+    </div>
+  </form>
+</section>
