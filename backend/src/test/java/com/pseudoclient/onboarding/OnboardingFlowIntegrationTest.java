@@ -2,17 +2,27 @@ package com.pseudoclient.onboarding;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pseudoclient.onboarding.assistant.DocumentTextExtractor;
+import com.pseudoclient.onboarding.assistant.LlmDocumentMapper;
+import com.pseudoclient.onboarding.assistant.PdfTextExtractor;
 import com.pseudoclient.onboarding.service.InMemoryOnboardingSessionStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.math.BigDecimal;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -36,6 +46,12 @@ class OnboardingFlowIntegrationTest {
 
     @Autowired
     private InMemoryOnboardingSessionStore sessionStore;
+
+    @MockBean
+    private PdfTextExtractor pdfTextExtractor;
+
+    @MockBean
+    private LlmDocumentMapper llmDocumentMapper;
 
     @Test
     void completesFiveStageOnboardingAndLocksSubmittedApplication() throws Exception {
@@ -149,7 +165,8 @@ class OnboardingFlowIntegrationTest {
                         .value("certificate-of-incorporation.pdf"));
 
         MockMultipartFile identity = new MockMultipartFile(
-                "file", "signatory-identity-document.png", "image/png", new byte[]{1, 2, 3, 4});
+                "file", "signatory-identity-document.png", "image/png",
+                new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
         mockMvc.perform(multipart("/api/onboarding/sessions/{id}/documents/IDENTITY_DOCUMENT", sessionId)
                         .file(identity))
                 .andExpect(status().isOk());
@@ -347,15 +364,37 @@ class OnboardingFlowIntegrationTest {
                         .content("{\"privacyNoticeAcknowledged\":true,\"automatedExtractionConsent\":true}"))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(multipart("/api/assistant/sessions/{id}/uploads", sessionId)
+        when(pdfTextExtractor.supports("pdf")).thenReturn(true);
+        when(pdfTextExtractor.extract(any(), anyString(), any()))
+                .thenReturn(new DocumentTextExtractor.ExtractionResult(
+                        "Certificate of incorporation Nordic Freight Holdings B.V.", true, "test"));
+        when(llmDocumentMapper.map(anyString()))
+                .thenReturn(new LlmDocumentMapper.MappingResult(
+                        "CERTIFICATE_OF_INCORPORATION",
+                        List.of(new LlmDocumentMapper.ProposedField(
+                                "corporate.legalName", "Nordic Freight Holdings B.V.",
+                                new BigDecimal("0.96"), "Heading")),
+                        null));
+
+        MvcResult uploadResult = mockMvc.perform(multipart("/api/assistant/sessions/{id}/uploads", sessionId)
                         .file(certificate))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.extractionProgressStatus").value("Completed"))
+                .andExpect(jsonPath("$.extractionProgressStatus").value("Reading document"))
                 .andExpect(jsonPath("$.conversationHistory[0]")
                         .value("Document received. Reading document details now."))
+                .andExpect(jsonPath("$.assistantUploads").isEmpty())
+                .andReturn();
+        String uploadId = objectMapper.readTree(uploadResult.getResponse().getContentAsString())
+                .get("activeUploadId").asText();
+
+        awaitTerminalStatus(sessionId, uploadId);
+        mockMvc.perform(get("/api/assistant/sessions/{id}/uploads/{uploadId}", sessionId, uploadId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.extractionProgressStatus").value("Completed"))
+                .andExpect(jsonPath("$.extractionDurationSeconds").isString())
                 .andExpect(jsonPath("$.assistantUploads[0].originalFileName").value("certificate.pdf"))
                 .andExpect(jsonPath("$.assistantUploads[0].detectedDocumentType")
-                        .value("Pending identification"));
+                        .value("Certificate of incorporation"));
 
         mockMvc.perform(get("/api/assistant/sessions/{id}/state", "unknown-session"))
                 .andExpect(status().isNotFound())
@@ -436,5 +475,21 @@ class OnboardingFlowIntegrationTest {
                 .andExpect(jsonPath("$.currentStage").value(5))
                 .andExpect(jsonPath("$.bankingProfile.privacyNoticeAcknowledged").value(true))
                 .andExpect(jsonPath("$.bankingProfile.dataProcessingConsent").value(true));
+    }
+
+    private void awaitTerminalStatus(String sessionId, String uploadId) throws Exception {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            MvcResult result = mockMvc.perform(
+                            get("/api/assistant/sessions/{id}/uploads/{uploadId}", sessionId, uploadId))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            String status = objectMapper.readTree(result.getResponse().getContentAsString())
+                    .get("extractionProgressStatus").asText();
+            if (!"Reading document".equals(status)) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("Assistant extraction did not reach a terminal status.");
     }
 }

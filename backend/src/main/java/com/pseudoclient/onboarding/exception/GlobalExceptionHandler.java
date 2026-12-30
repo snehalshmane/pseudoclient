@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -32,8 +33,13 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({MaxUploadSizeExceededException.class, MultipartException.class})
-    public ResponseEntity<ApiError> handleUploadSize(Exception ex) {
-        return ResponseEntity.badRequest().body(new ApiError("Each uploaded file must not exceed 10 MB."));
+    public ResponseEntity<ApiError> handleUploadSize(Exception ex, HttpServletRequest request) {
+        boolean assistantUpload = request.getRequestURI() != null
+                && request.getRequestURI().startsWith("/api/assistant/")
+                && request.getRequestURI().endsWith("/uploads");
+        return ResponseEntity.badRequest().body(new ApiError(assistantUpload
+                ? "Assistant rejected file exceeding 10 MB."
+                : "Each uploaded file must not exceed 10 MB."));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

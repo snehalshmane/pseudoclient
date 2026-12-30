@@ -1,7 +1,6 @@
 package com.pseudoclient.onboarding.assistant;
 
 import com.pseudoclient.onboarding.domain.OnboardingSession;
-import com.pseudoclient.onboarding.domain.UploadedDocument;
 import com.pseudoclient.onboarding.dto.AssistantConsentRequest;
 import com.pseudoclient.onboarding.dto.AssistantInterfaceStateRequest;
 import com.pseudoclient.onboarding.dto.SessionResponse;
@@ -13,19 +12,22 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.time.Instant;
 import java.util.Set;
+import java.util.UUID;
 
 @Service
 public class AssistantService {
 
     private final InMemoryOnboardingSessionStore sessionStore;
     private final FileStorageService fileStorageService;
+    private final ExtractionJobService extractionJobService;
 
     public AssistantService(InMemoryOnboardingSessionStore sessionStore,
-                            FileStorageService fileStorageService) {
+                            FileStorageService fileStorageService,
+                            ExtractionJobService extractionJobService) {
         this.sessionStore = sessionStore;
         this.fileStorageService = fileStorageService;
+        this.extractionJobService = extractionJobService;
     }
 
     public SessionResponse getState(String sessionId) {
@@ -39,8 +41,10 @@ public class AssistantService {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
                     "Assistant interface state must be Open, Minimised, or Closed.");
         }
-        session.setAssistantInterfaceState(state);
-        session.touch();
+        synchronized (session) {
+            session.setAssistantInterfaceState(state);
+            session.touch();
+        }
         return SessionResponse.from(session);
     }
 
@@ -54,10 +58,12 @@ public class AssistantService {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
                     "Automated document extraction consent missing.");
         }
-        session.setAssistantPrivacyAcknowledged(true);
-        session.setAssistantExtractionConsent(true);
-        session.setExtractionProgressStatus("Idle");
-        session.touch();
+        synchronized (session) {
+            session.setAssistantPrivacyAcknowledged(true);
+            session.setAssistantExtractionConsent(true);
+            session.setExtractionProgressStatus("Idle");
+            session.touch();
+        }
         return SessionResponse.from(session);
     }
 
@@ -71,31 +77,45 @@ public class AssistantService {
             throw new OnboardingException(HttpStatus.BAD_REQUEST,
                     "Automated document extraction consent missing.");
         }
-        if (session.getExtractionLock().get()) {
+        // Validate format, signature, and size before acquiring the lock or changing state.
+        fileStorageService.validateForAssistant(file);
+        if (!session.getExtractionLock().compareAndSet(false, true)) {
             throw new OnboardingException(HttpStatus.CONFLICT,
-                    "Wait until the current document finishes reading before uploading another file.");
+                    "Concurrent document extraction attempt blocked.");
         }
 
-        session.getExtractionLock().set(true);
+        StoredFile stored;
         try {
+            stored = fileStorageService.storeForAssistant(sessionId, file);
+        } catch (RuntimeException ex) {
+            session.getExtractionLock().set(false);
+            throw ex;
+        }
+
+        String uploadId = UUID.randomUUID().toString();
+        synchronized (session) {
+            session.setActiveUploadId(uploadId);
             session.setExtractionProgressStatus("Reading document");
-            StoredFile stored = fileStorageService.store(sessionId, file);
-            UploadedDocument upload = new UploadedDocument();
-            upload.setOriginalFileName(stored.originalFileName());
-            upload.setStoredFileName(stored.storedFileName());
-            upload.setContentType(stored.contentType());
-            upload.setSizeBytes(stored.sizeBytes());
-            upload.setUploadedAt(Instant.now());
-            upload.setVerified(true);
-            upload.setDetectedDocumentType("Pending identification");
-            upload.setStageFiveCarryOverStatus("Not carried forward");
-            session.getAssistantUploads().add(upload);
-            session.setExtractionProgressStatus("Completed");
+            session.setExtractionDurationSeconds(null);
+            session.setDetectedDocumentType(null);
+            session.setCarryOverStatus(null);
+            session.setExtractionErrorMessage(null);
+            session.getPopulatedFieldsSummary().clear();
             session.getConversationHistory().add("Document received. Reading document details now.");
             session.touch();
+        }
+        extractionJobService.start(session, uploadId, stored);
+        return SessionResponse.from(session);
+    }
+
+    public SessionResponse pollUpload(String sessionId, String uploadId) {
+        OnboardingSession session = requireActiveSession(sessionId);
+        synchronized (session) {
+            if (uploadId == null || !uploadId.equals(session.getActiveUploadId())) {
+                throw new OnboardingException(HttpStatus.NOT_FOUND,
+                        "Onboarding session not found or has expired.");
+            }
             return SessionResponse.from(session);
-        } finally {
-            session.getExtractionLock().set(false);
         }
     }
 
@@ -109,7 +129,7 @@ public class AssistantService {
         }
         if (session.isSubmitted()) {
             throw new OnboardingException(HttpStatus.CONFLICT,
-                    "Submitted applications are read-only and cannot be updated by the assistant.");
+                    "Assistant update blocked on submitted application.");
         }
         return session;
     }

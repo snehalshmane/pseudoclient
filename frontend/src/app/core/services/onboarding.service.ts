@@ -110,6 +110,14 @@ export class OnboardingService {
       .pipe(tap((session) => this.session.set(session)));
   }
 
+  pollAssistantUpload(uploadId: string): Observable<OnboardingSession> {
+    return this.http
+      .get<OnboardingSession>(
+        `${this.baseUrl.replace('/onboarding', '/assistant')}/sessions/${this.requireSessionId()}/uploads/${uploadId}`,
+      )
+      .pipe(tap((session) => this.session.set(session)));
+  }
+
   saveStage1(payload: CorporateEntity): Observable<OnboardingSession> {
     return this.http.put<OnboardingSession>(
       `${this.baseUrl}/sessions/${this.requireSessionId()}/stage1`,

@@ -82,7 +82,7 @@ export type DocumentType =
   | 'IDENTITY_DOCUMENT';
 
 export interface UploadedDocument {
-  type: DocumentType;
+  type: DocumentType | null;
   originalFileName: string;
   storedFileName: string;
   contentType: string;
@@ -117,6 +117,12 @@ export interface OnboardingSession {
   assistantDocuments: Partial<Record<DocumentType, UploadedDocument>>;
   assistantUploads: UploadedDocument[];
   extractionProgressStatus: string;
+  activeUploadId: string | null;
+  extractionDurationSeconds: string | null;
+  detectedDocumentType: string | null;
+  carryOverStatus: string | null;
+  extractionErrorMessage: string | null;
+  populatedFieldsSummary: string[];
   pendingOverwriteRequests: string[];
   skippedFields: string[];
   assistantFilledFields: string[];

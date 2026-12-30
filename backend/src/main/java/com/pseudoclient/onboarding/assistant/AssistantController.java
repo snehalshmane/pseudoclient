@@ -45,4 +45,10 @@ public class AssistantController {
                                           @RequestParam("file") MultipartFile file) {
         return assistantService.uploadDocument(sessionId, file);
     }
+
+    @GetMapping("/sessions/{sessionId}/uploads/{uploadId}")
+    public SessionResponse pollUpload(@PathVariable String sessionId,
+                                      @PathVariable String uploadId) {
+        return assistantService.pollUpload(sessionId, uploadId);
+    }
 }

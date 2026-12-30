@@ -37,11 +37,18 @@ public record SessionResponse(
         Map<DocumentType, UploadedDocument> assistantDocuments,
         List<UploadedDocument> assistantUploads,
         String extractionProgressStatus,
+        String activeUploadId,
+        String extractionDurationSeconds,
+        String detectedDocumentType,
+        String carryOverStatus,
+        String extractionErrorMessage,
+        List<String> populatedFieldsSummary,
         List<String> pendingOverwriteRequests,
         List<String> skippedFields,
         List<String> assistantFilledFields
 ) {
     public static SessionResponse from(OnboardingSession session) {
+        synchronized (session) {
         return new SessionResponse(
                 session.getSessionId(),
                 session.getCurrentStage(),
@@ -64,9 +71,16 @@ public record SessionResponse(
                 Map.copyOf(session.getAssistantDocuments()),
                 List.copyOf(session.getAssistantUploads()),
                 session.getExtractionProgressStatus(),
+                session.getActiveUploadId(),
+                session.getExtractionDurationSeconds(),
+                session.getDetectedDocumentType(),
+                session.getCarryOverStatus(),
+                session.getExtractionErrorMessage(),
+                List.copyOf(session.getPopulatedFieldsSummary()),
                 List.copyOf(session.getPendingOverwriteRequests()),
                 List.copyOf(session.getSkippedFields()),
                 List.copyOf(session.getAssistantFilledFields())
         );
+        }
     }
 }

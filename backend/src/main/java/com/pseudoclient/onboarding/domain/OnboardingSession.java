@@ -38,6 +38,12 @@ public class OnboardingSession {
     private final Map<DocumentType, UploadedDocument> assistantDocuments = new EnumMap<>(DocumentType.class);
     private final List<UploadedDocument> assistantUploads = new ArrayList<>();
     private String extractionProgressStatus = "Consent required";
+    private String activeUploadId;
+    private String extractionDurationSeconds;
+    private String detectedDocumentType;
+    private String carryOverStatus;
+    private String extractionErrorMessage;
+    private final List<String> populatedFieldsSummary = new ArrayList<>();
     private final List<String> pendingOverwriteRequests = new ArrayList<>();
     private final List<String> skippedFields = new ArrayList<>();
     private final List<String> assistantFilledFields = new ArrayList<>();
@@ -103,6 +109,17 @@ public class OnboardingSession {
     public List<UploadedDocument> getAssistantUploads() { return assistantUploads; }
     public String getExtractionProgressStatus() { return extractionProgressStatus; }
     public void setExtractionProgressStatus(String extractionProgressStatus) { this.extractionProgressStatus = extractionProgressStatus; }
+    public String getActiveUploadId() { return activeUploadId; }
+    public void setActiveUploadId(String activeUploadId) { this.activeUploadId = activeUploadId; }
+    public String getExtractionDurationSeconds() { return extractionDurationSeconds; }
+    public void setExtractionDurationSeconds(String extractionDurationSeconds) { this.extractionDurationSeconds = extractionDurationSeconds; }
+    public String getDetectedDocumentType() { return detectedDocumentType; }
+    public void setDetectedDocumentType(String detectedDocumentType) { this.detectedDocumentType = detectedDocumentType; }
+    public String getCarryOverStatus() { return carryOverStatus; }
+    public void setCarryOverStatus(String carryOverStatus) { this.carryOverStatus = carryOverStatus; }
+    public String getExtractionErrorMessage() { return extractionErrorMessage; }
+    public void setExtractionErrorMessage(String extractionErrorMessage) { this.extractionErrorMessage = extractionErrorMessage; }
+    public List<String> getPopulatedFieldsSummary() { return populatedFieldsSummary; }
     public List<String> getPendingOverwriteRequests() { return pendingOverwriteRequests; }
     public List<String> getSkippedFields() { return skippedFields; }
     public List<String> getAssistantFilledFields() { return assistantFilledFields; }

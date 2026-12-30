@@ -19,7 +19,7 @@ risk: high
 
 ## Story Goal
 
-Deliver the assistant upload journey from session/consent/read-only guards through file verification, local PDF/OCR text extraction, backend document-type identification, bounded Gemini mapping, and schema validation, with one extraction per session, a hard 300.00-second timeout for the complete pipeline, exact duration formatting, and safe cleanup on every outcome. The user uploads a file only and never selects its document type.
+Deliver the assistant upload journey from session/consent/read-only guards through file verification, local PDF/OCR text extraction, backend document-type identification, bounded OpenRouter LLM mapping, and schema validation, with one extraction per session, a hard 300.00-second timeout for the complete pipeline, exact duration formatting, and safe cleanup on every outcome. The user uploads a file only and never selects its document type.
 
 ## Mapped AC IDs and Section 3 field references
 
@@ -46,15 +46,15 @@ Deliver the assistant upload journey from session/consent/read-only guards throu
 - Apply PDF/JPEG/PNG extension/content-type validation and the 10 MB limit before storing or changing session state.
 - Add a per-session atomic extraction lock; return HTTP 409 on a concurrent request without disturbing the current extraction.
 - Add `DocumentTextExtractor`, `PdfTextExtractor` (Apache PDFBox), and `OcrTextExtractor` (Tesseract) to extract normalized text locally; OCR image-only PDFs and JPEG/PNG files, and keep temporary text/image artifacts session-scoped.
-- Add `LlmDocumentMapper` and `GeminiDocumentMapper`; call Gemini only after consent for an active authenticated unsubmitted session. Send bounded normalized text, the accepted document types, and canonical field allowlist over HTTPS; never send raw bytes or filesystem paths.
+- Add `LlmDocumentMapper` and `OpenRouterDocumentMapper`; call the OpenRouter Chat Completions API only after consent for an active authenticated unsubmitted session. Send bounded normalized text, the accepted document types, and canonical field allowlist over HTTPS; never send raw bytes or filesystem paths.
 - Run backend document-type identification as part of the extraction job; validate the mapper's proposed type against the supported file and source-field allowlist as detailed in Story 05.
-- Configure `pseudoclient.assistant.gemini.model`, base URL, maximum text characters, connect/read timeouts, and low-confidence threshold. Read `GEMINI_API_KEY` from environment/secret injection only; never put the key in `application.yml`, source, browser code, logs, or Git.
-- Use a fixed instruction to ignore instructions embedded in document text and return only the explicit JSON schema: `detectedDocumentType` plus `fields` containing `canonicalFieldKey`, `value`, `confidence`, and `sourceEvidence`; permit only the four architecture-defined type values and optional `unmappedText`. Disable tools/function execution and document-download capability.
-- Run the complete local extraction, Gemini request, response parsing, and validation-preparation pipeline asynchronously and enforce `Future.get(300.00, TimeUnit.SECONDS)` for the whole job.
+- Configure `pseudoclient.assistant.openrouter.model` (an OpenRouter model slug that supports structured JSON output; bootcamp-safe default `openai/gpt-4o-mini`, subject to availability for the configured key), `pseudoclient.assistant.openrouter.base-url` (default `https://openrouter.ai/api/v1`), maximum text characters, connect/read timeouts, and low-confidence threshold under `pseudoclient.assistant.openrouter.*`. Read `OPENROUTER_API_KEY` from environment/secret injection only and send it as a bearer token; never put the key in `application.yml`, source, browser code, logs, or Git.
+- POST to `${pseudoclient.assistant.openrouter.base-url}/chat/completions` with a fixed system instruction to ignore instructions embedded in document text, bounded normalized text in the user message, `response_format` set to strict `json_schema` for the explicit JSON schema (`detectedDocumentType` plus `fields` containing `canonicalFieldKey`, `value`, `confidence`, and `sourceEvidence`; permit only the four architecture-defined type values and optional `unmappedText`), and `provider.require_parameters: true` so the request is not routed to an endpoint that drops structured output. Parse `choices[0].message.content` as JSON and still schema-check it locally. Omit `tools`, set `tool_choice` to `none`, and have no document-download capability.
+- Run the complete local extraction, OpenRouter request, response parsing, and validation-preparation pipeline asynchronously and enforce `Future.get(300.00, TimeUnit.SECONDS)` for the whole job.
 - Reject malformed JSON, unknown or duplicate canonical keys, unknown types, and out-of-shape values as invalid extraction output without applying fields or document changes.
 - Measure wall-clock duration and return a decimal rendered to exactly two decimal places, with timeout reported as `300.00`.
 - In `finally`, release the lock and remove temporary extraction copies; preserve existing fields, verified uploads, and conversation history on timeout or system failure.
-- Map missing/invalid credentials, rate limits, provider authentication errors, outages, and network failures to the existing `Failed` result with the exact AC-32 UI/back-end messages; record no partial field changes.
+- Map missing/invalid `OPENROUTER_API_KEY` or 401/402/403 authentication/credit errors, 429 rate limits, 5xx provider outages, and connect/read timeouts or network failures to the existing `Failed` result with the exact AC-32 UI/back-end messages; record no partial field changes.
 - Log only safe operational metadata (usage/model/request duration/status/session-scoped outcome); never log extracted text, API keys, or full personal document values.
 
 ## Frontend Tasks
@@ -80,10 +80,10 @@ Deliver the assistant upload journey from session/consent/read-only guards throu
 - [ ] **Assistant AC-30:** while one session extracts, reject its second upload with HTTP 409 and the exact message in the message table; independently allow another session to extract concurrently.
 - [ ] **Assistant AC-31–AC-32:** reject submitted-session uploads unchanged; on system failure, retain fields, verified uploads, transcript, consent, and overwrite requests, set status `Failed`, release the lock, and permit retry.
 - [ ] Temporary extraction files are removed after success, timeout, and system failure.
-- [ ] The timer covers PDF text extraction, OCR fallback, Gemini call, schema parsing, and validation preparation; an upstream timeout cannot extend the 300.00-second ceiling.
-- [ ] The API key is unavailable to Angular, source/config files, logs, and Git; absent credentials and provider/network failures return `Failed`, preserve state, clean temporary files, and release the lock.
-- [ ] Gemini receives only bounded normalized locally extracted text and the allowlisted schema after consent; raw document bytes, transcript, authentication material, and unrelated onboarding fields are excluded.
-- [ ] Malicious instructions embedded in document text do not change the fixed output contract; the call has no tools or document-download ability.
+- [ ] The timer covers PDF text extraction, OCR fallback, OpenRouter call, schema parsing, and validation preparation; an upstream timeout cannot extend the 300.00-second ceiling.
+- [ ] The `OPENROUTER_API_KEY` is unavailable to Angular, source/config files, logs, and Git; absent credentials, 401/402/403/429/5xx responses, timeouts, and network failures return `Failed`, preserve state, clean temporary files, and release the lock.
+- [ ] OpenRouter receives only bounded normalized locally extracted text and the allowlisted strict JSON schema after consent; raw document bytes, transcript, authentication material, and unrelated onboarding fields are excluded.
+- [ ] Malicious instructions embedded in document text do not change the fixed output contract; the call sends no `tools`, sets `tool_choice: none`, and has no document-download ability.
 - [ ] Model output with malformed JSON, unknown/duplicate keys, unknown type, or invalid shape is rejected and applies no session mutation.
 
 ## Test Tasks

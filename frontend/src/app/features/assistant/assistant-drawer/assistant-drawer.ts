@@ -1,5 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription, interval, switchMap, takeWhile } from 'rxjs';
 import {
   DocumentType,
   OnboardingSession,
@@ -9,6 +11,25 @@ import {
   extractApiErrorMessage,
 } from '../../../core/services/onboarding.service';
 
+const BACKEND_TO_UI_MESSAGES: Record<string, string> = {
+  'Assistant rejected unsupported file format.':
+    'Upload files in PDF, JPEG, or PNG format only.',
+  'Assistant rejected file exceeding 10 MB.':
+    'Each uploaded file must not exceed 10 MB.',
+  'Document extraction timed out after 300 seconds.':
+    'Reading the document exceeded the 5-minute time limit. No fields were changed. Retry or enter details manually.',
+  'Concurrent document extraction attempt blocked.':
+    'Wait until the current document finishes reading before uploading another file.',
+  'Assistant update blocked on submitted application.':
+    'Submitted applications are read-only and cannot be updated by the assistant.',
+  'Document extraction failed due to system error.':
+    'Document reading failed due to a temporary system error. Retry the upload or enter details manually.',
+  'Uploaded document type outside onboarding scope.':
+    'Document type not recognised. Upload a Certificate of incorporation, Articles of association, or Identity document.',
+  'No readable content extracted from document.':
+    'The uploaded document cannot be read. Upload a clearer copy or enter the details manually.',
+};
+
 @Component({
   selector: 'app-assistant-drawer',
   imports: [CommonModule],
@@ -17,15 +38,19 @@ import {
 })
 export class AssistantDrawer {
   private readonly onboarding = inject(OnboardingService);
+  private readonly destroyRef = inject(DestroyRef);
+  private pollSubscription: Subscription | null = null;
 
   readonly privacyAcknowledged = signal(false);
   readonly extractionConsent = signal(false);
   readonly error = signal<string | null>(null);
   readonly consentPromptOpen = signal(false);
   readonly consentConfirmationSuccess = signal(false);
+  readonly uploadInProgress = signal(false);
   readonly session = this.onboarding.session;
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.pollSubscription?.unsubscribe());
     effect(() => {
       const session = this.session();
       if (session) {
@@ -42,6 +67,13 @@ export class AssistantDrawer {
   get consentRecorded(): boolean {
     return (this.session()?.assistantPrivacyAcknowledged ?? false)
       && (this.session()?.assistantExtractionConsent ?? false);
+  }
+
+  get uploadDisabled(): boolean {
+    const session = this.session();
+    return this.uploadInProgress()
+      || (session?.extractionProgressStatus ?? '') === 'Reading document'
+      || (session?.readOnly ?? false);
   }
 
   open(): void {
@@ -82,10 +114,16 @@ export class AssistantDrawer {
       this.consentConfirmationSuccess.set(false);
       return;
     }
+    if (this.uploadDisabled) {
+      return;
+    }
     this.openFilePicker();
   }
 
   openFilePicker(): void {
+    if (this.uploadDisabled) {
+      return;
+    }
     document.querySelector<HTMLInputElement>('#assistant-file-picker')?.click();
   }
 
@@ -127,14 +165,25 @@ export class AssistantDrawer {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file) {
+    if (!file || this.uploadDisabled) {
       return;
     }
+    this.pollSubscription?.unsubscribe();
+    this.pollSubscription = null;
     this.error.set(null);
+    this.uploadInProgress.set(true);
     this.onboarding.uploadAssistantDocument(file).subscribe({
-      next: (session) => this.onboarding.updateSession(session),
-      error: (err) =>
-        this.error.set(extractApiErrorMessage(err, 'Unable to upload the document. Please retry.')),
+      next: (session) => {
+        this.onboarding.updateSession(session);
+        this.applyExtractionState(session);
+        if (session.extractionProgressStatus === 'Reading document' && session.activeUploadId) {
+          this.startPolling(session.activeUploadId);
+        }
+      },
+      error: (err) => {
+        this.uploadInProgress.set(false);
+        this.error.set(this.mapMessage(extractApiErrorMessage(err, 'Unable to upload the document. Please retry.')));
+      },
     });
   }
 
@@ -172,5 +221,43 @@ export class AssistantDrawer {
       detectedType: document.detectedDocumentType ?? 'Selected document type',
       carryOverStatus: document.stageFiveCarryOverStatus ?? 'Not carried forward',
     }));
+  }
+
+  private startPolling(uploadId: string): void {
+    this.pollSubscription = interval(150)
+      .pipe(
+        switchMap(() => this.onboarding.pollAssistantUpload(uploadId)),
+        takeWhile((session) => session.extractionProgressStatus === 'Reading document', true),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (session) => {
+          this.onboarding.updateSession(session);
+          this.applyExtractionState(session);
+        },
+        error: (err) => {
+          this.uploadInProgress.set(false);
+          this.error.set(
+            this.mapMessage(extractApiErrorMessage(err, 'Unable to read the document. Please retry.')),
+          );
+        },
+      });
+  }
+
+  private applyExtractionState(session: OnboardingSession): void {
+    if (session.extractionProgressStatus === 'Reading document') {
+      this.error.set(null);
+      return;
+    }
+    this.uploadInProgress.set(false);
+    this.error.set(
+      session.extractionErrorMessage
+        ? this.mapMessage(session.extractionErrorMessage)
+        : null,
+    );
+  }
+
+  private mapMessage(backendMessage: string): string {
+    return BACKEND_TO_UI_MESSAGES[backendMessage] ?? backendMessage;
   }
 }

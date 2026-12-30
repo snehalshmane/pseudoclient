@@ -62,8 +62,19 @@ class FileStorageServiceTest {
     }
 
     @Test
+    void rejectsMismatchedFileSignature() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "certificate.pdf", "application/pdf", "not a pdf".getBytes());
+
+        assertThatThrownBy(() -> storageService.store("session-1", DocumentType.CERTIFICATE_OF_INCORPORATION, file))
+                .isInstanceOf(OnboardingException.class)
+                .hasMessage("Upload files in PDF, JPEG, or PNG format only.");
+    }
+
+    @Test
     void deletesPreviousFileWhenReplaced() {
-        MockMultipartFile first = new MockMultipartFile("file", "id.png", "image/png", new byte[]{1, 2, 3});
+        byte[] pngSignature = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        MockMultipartFile first = new MockMultipartFile("file", "id.png", "image/png", pngSignature);
         StoredFile stored = storageService.store("session-1", DocumentType.IDENTITY_DOCUMENT, first);
 
         storageService.delete("session-1", stored.storedFileName());

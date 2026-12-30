@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +39,8 @@ public class FileStorageService {
             "application/pdf", "image/jpeg", "image/jpg", "image/png", "application/octet-stream"
     );
     private static final Pattern SAFE_SEGMENT = Pattern.compile("[^a-zA-Z0-9_-]");
+    private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    private static final byte[] PNG_SIGNATURE = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
 
     private final Path baseDirectory;
     private final long maxFileSizeBytes;
@@ -53,26 +56,28 @@ public class FileStorageService {
     }
 
     public StoredFile store(String sessionId, DocumentType documentType, MultipartFile file) {
-        return store(sessionId, documentType.name().toLowerCase(Locale.ROOT), file);
+        return store(sessionId, documentType.name().toLowerCase(Locale.ROOT), file, false);
     }
 
     public StoredFile store(String sessionId, MultipartFile file) {
-        return store(sessionId, "assistant", file);
+        return store(sessionId, "assistant", file, false);
     }
 
-    private StoredFile store(String sessionId, String filePrefix, MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Select a non-empty file to upload.");
-        }
-        if (file.getSize() > maxFileSizeBytes) {
-            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Each uploaded file must not exceed 10 MB.");
-        }
+    /**
+     * Assistant uploads use the exact AC-25/AC-26 back-end rejection messages and
+     * additionally verify the file signature before anything is written to disk.
+     */
+    public StoredFile storeForAssistant(String sessionId, MultipartFile file) {
+        return store(sessionId, "assistant", file, true);
+    }
 
-        String originalFileName = sanitizeFileName(file.getOriginalFilename());
-        String extension = extensionOf(originalFileName);
-        if (!ALLOWED_EXTENSIONS.contains(extension) || !isAllowedContentType(file.getContentType())) {
-            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Upload files in PDF, JPEG, or PNG format only.");
-        }
+    /** Validates assistant upload rules without writing anything or changing session state. */
+    public void validateForAssistant(MultipartFile file) {
+        validate(file, true);
+    }
+
+    private StoredFile store(String sessionId, String filePrefix, MultipartFile file, boolean assistantErrors) {
+        String extension = validate(file, assistantErrors);
 
         String storedFileName = filePrefix + "-" + UUID.randomUUID() + "." + extension;
         Path sessionDirectory = sessionDirectory(sessionId);
@@ -94,7 +99,68 @@ public class FileStorageService {
         if (contentType == null || contentType.isBlank() || contentType.equals("application/octet-stream")) {
             contentType = EXTENSION_CONTENT_TYPES.get(extension);
         }
-        return new StoredFile(originalFileName, storedFileName, contentType, file.getSize());
+        return new StoredFile(sanitizeFileName(file.getOriginalFilename()), storedFileName, contentType, file.getSize());
+    }
+
+    private String validate(MultipartFile file, boolean assistantErrors) {
+        if (file == null || file.isEmpty()) {
+            throw new OnboardingException(HttpStatus.BAD_REQUEST, assistantErrors
+                    ? "Assistant rejected unsupported file format."
+                    : "Select a non-empty file to upload.");
+        }
+        if (file.getSize() > maxFileSizeBytes) {
+            throw new OnboardingException(HttpStatus.BAD_REQUEST, assistantErrors
+                    ? "Assistant rejected file exceeding 10 MB."
+                    : "Each uploaded file must not exceed 10 MB.");
+        }
+        String extension = extensionOf(sanitizeFileName(file.getOriginalFilename()));
+        String formatMessage = assistantErrors
+                ? "Assistant rejected unsupported file format."
+                : "Upload files in PDF, JPEG, or PNG format only.";
+        if (!ALLOWED_EXTENSIONS.contains(extension) || !isAllowedContentType(file.getContentType())) {
+            throw new OnboardingException(HttpStatus.BAD_REQUEST, formatMessage);
+        }
+        if (!hasValidSignature(file, extension)) {
+            throw new OnboardingException(HttpStatus.BAD_REQUEST, formatMessage);
+        }
+        return extension;
+    }
+
+    public Path storedFilePath(String sessionId, String storedFileName) {
+        Path sessionDirectory = sessionDirectory(sessionId);
+        Path target = sessionDirectory.resolve(storedFileName == null ? "" : storedFileName).normalize();
+        if (!target.startsWith(sessionDirectory)) {
+            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Invalid file name.");
+        }
+        return target;
+    }
+
+    public Path temporaryExtractionDirectory(String sessionId, String uploadId) {
+        String safeUploadId = SAFE_SEGMENT.matcher(uploadId == null ? "" : uploadId).replaceAll("");
+        if (safeUploadId.isEmpty()) {
+            throw new OnboardingException(HttpStatus.BAD_REQUEST, "Invalid onboarding session.");
+        }
+        return sessionDirectory(sessionId).resolve("extract-" + safeUploadId).normalize();
+    }
+
+    /** Removes a session-scoped temporary extraction directory after every outcome. */
+    public void deleteTemporaryExtractionDirectory(String sessionId, String uploadId) {
+        Path directory = temporaryExtractionDirectory(sessionId, uploadId);
+        try {
+            if (Files.exists(directory)) {
+                try (java.util.stream.Stream<Path> paths = Files.walk(directory)) {
+                    paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                        try {
+                            Files.deleteIfExists(path);
+                        } catch (IOException ignored) {
+                            // Best-effort cleanup of temporary extraction artifacts.
+                        }
+                    });
+                }
+            }
+        } catch (IOException ignored) {
+            // Best-effort cleanup of temporary extraction artifacts.
+        }
     }
 
     public void delete(String sessionId, String storedFileName) {
@@ -181,5 +247,29 @@ public class FileStorageService {
             normalized = normalized.substring(0, semicolon).trim();
         }
         return ALLOWED_CONTENT_TYPES.contains(normalized);
+    }
+
+    private boolean hasValidSignature(MultipartFile file, String extension) {
+        try (InputStream inputStream = file.getInputStream()) {
+            byte[] head = inputStream.readNBytes(8);
+            return matchesSignature(head, extension);
+        } catch (IOException ex) {
+            return false;
+        }
+    }
+
+    private boolean matchesSignature(byte[] head, String extension) {
+        return switch (extension) {
+            case "pdf" -> startsWith(head, PDF_SIGNATURE);
+            case "jpg", "jpeg" -> head.length >= 3
+                    && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8 && (head[2] & 0xFF) == 0xFF;
+            case "png" -> startsWith(head, PNG_SIGNATURE);
+            default -> false;
+        };
+    }
+
+    private boolean startsWith(byte[] head, byte[] signature) {
+        return head.length >= signature.length
+                && Arrays.equals(head, 0, signature.length, signature, 0, signature.length);
     }
 }
